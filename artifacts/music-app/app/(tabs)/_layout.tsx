@@ -5,7 +5,7 @@ import { Tabs } from "expo-router";
 import { Icon, Label, NativeTabs } from "expo-router/unstable-native-tabs";
 import { SymbolView } from "expo-symbols";
 import React from "react";
-import { Platform, StyleSheet, View, useColorScheme } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { MiniPlayer } from "@/components/MiniPlayer";
 import { useColors } from "@/hooks/useColors";
 
@@ -33,8 +33,6 @@ function NativeTabLayout() {
 
 function ClassicTabLayout() {
   const colors = useColors();
-  const colorScheme = useColorScheme();
-  const isDark = true;
   const isIOS = Platform.OS === "ios";
   const isWeb = Platform.OS === "web";
 
@@ -48,24 +46,19 @@ function ClassicTabLayout() {
           tabBarStyle: {
             position: "absolute",
             backgroundColor: isIOS ? "transparent" : colors.card,
-            borderTopWidth: 1,
+            borderTopWidth: StyleSheet.hairlineWidth,
             borderTopColor: colors.border,
             elevation: 0,
             height: isWeb ? 84 : 60,
           },
           tabBarLabelStyle: {
             fontFamily: "Inter_500Medium",
-            fontSize: 11,
+            fontSize: 10,
+            marginTop: 2,
           },
           tabBarBackground: () =>
             isIOS ? (
-              <BlurView
-                intensity={80}
-                tint="dark"
-                style={StyleSheet.absoluteFill}
-              />
-            ) : isWeb ? (
-              <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.card }]} />
+              <BlurView intensity={90} tint="dark" style={StyleSheet.absoluteFill} />
             ) : null,
         }}
       >
@@ -112,8 +105,6 @@ function ClassicTabLayout() {
 }
 
 export default function TabLayout() {
-  if (isLiquidGlassAvailable()) {
-    return <NativeTabLayout />;
-  }
+  if (isLiquidGlassAvailable()) return <NativeTabLayout />;
   return <ClassicTabLayout />;
 }

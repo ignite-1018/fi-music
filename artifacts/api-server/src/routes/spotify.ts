@@ -22,8 +22,9 @@ async function getSpotifyToken(): Promise<string> {
     body: "grant_type=client_credentials",
   });
 
-  if (!res.ok) throw new Error(`Spotify token error: ${res.status}`);
-  const data = (await res.json()) as { access_token: string; expires_in: number };
+  const text = await res.text();
+  if (!res.ok) throw new Error(`Spotify token error ${res.status}: ${text.slice(0, 200)}`);
+  const data = JSON.parse(text) as { access_token: string; expires_in: number };
   cachedToken = data.access_token;
   tokenExpiry = Date.now() + (data.expires_in - 60) * 1000;
   return cachedToken;
@@ -62,17 +63,16 @@ function mapAlbum(item: Record<string, unknown>) {
 router.get("/spotify/search", async (req, res) => {
   try {
     const q = req.query["q"] as string;
-    const type = (req.query["type"] as string) || "track";
     const limit = parseInt((req.query["limit"] as string) || "20", 10);
 
     if (!q) return res.status(400).json({ error: "q is required" });
 
     const token = await getSpotifyToken();
-    const url = `https://api.spotify.com/v1/search?q=${encodeURIComponent(q)}&type=track,album&limit=${limit}`;
+    const url = `https://api.spotify.com/v1/search?q=${encodeURIComponent(q)}&type=track,album&limit=${limit}&market=US`;
     const r = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-    if (!r.ok) throw new Error(`Spotify search error: ${r.status}`);
-
-    const data = (await r.json()) as {
+    const text = await r.text();
+    if (!r.ok) throw new Error(`Spotify search error ${r.status}: ${text.slice(0, 200)}`);
+    const data = JSON.parse(text) as {
       tracks?: { items: Array<Record<string, unknown>> };
       albums?: { items: Array<Record<string, unknown>> };
     };
@@ -91,33 +91,29 @@ router.get("/spotify/featured", async (req, res) => {
   try {
     const token = await getSpotifyToken();
 
-    const [releasesRes, searchRes] = await Promise.all([
-      fetch("https://api.spotify.com/v1/browse/new-releases?limit=12", {
+    const [newAlbumsRes, hotTracksRes] = await Promise.all([
+      fetch("https://api.spotify.com/v1/search?q=tag%3Anew&type=album&limit=12&market=US", {
         headers: { Authorization: `Bearer ${token}` },
       }),
-      fetch("https://api.spotify.com/v1/search?q=year%3A2025&type=track&limit=20&market=US", {
+      fetch("https://api.spotify.com/v1/search?q=pop+hits&type=track&limit=20&market=US", {
         headers: { Authorization: `Bearer ${token}` },
       }),
     ]);
 
-    const releasesData = (await releasesRes.json()) as {
-      albums?: { items: Array<Record<string, unknown>> };
-    };
+    const newAlbumsText = await newAlbumsRes.text();
+    const hotTracksText = await hotTracksRes.text();
 
-    let featuredTracks: unknown[] = [];
-    if (searchRes.ok) {
-      const searchData = (await searchRes.json()) as {
-        tracks?: { items: Array<Record<string, unknown>> };
-      };
-      featuredTracks = (searchData.tracks?.items ?? [])
-        .filter((t) => t["id"])
-        .slice(0, 20)
-        .map(mapTrack);
-    }
+    const newAlbumsData = newAlbumsRes.ok ? (JSON.parse(newAlbumsText) as {
+      albums?: { items: Array<Record<string, unknown>> };
+    }) : { albums: { items: [] } };
+
+    const hotTracksData = hotTracksRes.ok ? (JSON.parse(hotTracksText) as {
+      tracks?: { items: Array<Record<string, unknown>> };
+    }) : { tracks: { items: [] } };
 
     return res.json({
-      newReleases: (releasesData.albums?.items ?? []).map(mapAlbum),
-      featuredTracks,
+      newReleases: (newAlbumsData.albums?.items ?? []).map(mapAlbum),
+      featuredTracks: (hotTracksData.tracks?.items ?? []).filter((t) => t["id"]).slice(0, 20).map(mapTrack),
     });
   } catch (err) {
     req.log.error({ err }, "Spotify featured error");
@@ -129,11 +125,12 @@ router.get("/spotify/track/:id", async (req, res) => {
   try {
     const { id } = req.params;
     const token = await getSpotifyToken();
-    const r = await fetch(`https://api.spotify.com/v1/tracks/${id}`, {
+    const r = await fetch(`https://api.spotify.com/v1/tracks/${id}?market=US`, {
       headers: { Authorization: `Bearer ${token}` },
     });
+    const text = await r.text();
     if (!r.ok) return res.status(404).json({ error: "Track not found" });
-    const data = (await r.json()) as Record<string, unknown>;
+    const data = JSON.parse(text) as Record<string, unknown>;
     return res.json(mapTrack(data));
   } catch (err) {
     req.log.error({ err }, "Spotify get track error");
