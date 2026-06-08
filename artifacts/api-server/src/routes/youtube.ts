@@ -1,6 +1,5 @@
 import { Router } from "express";
 import { createRequire } from "module";
-import { spawn } from "child_process";
 
 const require = createRequire(import.meta.url);
 const router = Router();
@@ -172,58 +171,57 @@ router.get("/youtube/lyrics", async (req, res) => {
   }
 });
 
-router.get("/youtube/stream", (req, res) => {
+router.get("/youtube/stream", async (req, res) => {
   const videoId = req.query["videoId"] as string;
   if (!videoId) return res.status(400).json({ error: "videoId is required" });
 
-  // Validate videoId is alphanumeric + safe chars only
   if (!/^[A-Za-z0-9_-]{1,20}$/.test(videoId)) {
     return res.status(400).json({ error: "Invalid videoId" });
   }
 
-  res.setHeader("Content-Type", "audio/mp4");
-  res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Cache-Control", "no-cache");
-  res.setHeader("Transfer-Encoding", "chunked");
-  res.status(200);
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const ytdl = require("@distube/ytdl-core") as any;
+    const url = `https://www.youtube.com/watch?v=${videoId}`;
 
-  // yt-dlp handles YouTube's current cipher/SABR streaming correctly.
-  // -o - pipes audio bytes to stdout; bestaudio[ext=m4a] gives AAC audio
-  // that expo-av can play without transcoding.
-  const ytdlp = spawn("yt-dlp", [
-    "--format",
-    "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best",
-    "--output",
-    "-",
-    "--no-playlist",
-    "--quiet",
-    "--no-warnings",
-    "--",
-    videoId,
-  ]);
+    const info = await ytdl.getInfo(url);
+    const formats: Array<{ itag: number; mimeType?: string; audioQuality?: string; audioBitrate?: number; hasVideo: boolean; hasAudio: boolean }> =
+      info.formats;
 
-  ytdlp.stdout.pipe(res);
+    // Prefer audio-only m4a/aac first, then any audio-only, then best
+    const audioFormat =
+      formats.find(
+        (f) =>
+          !f.hasVideo &&
+          f.hasAudio &&
+          (f.mimeType?.includes("audio/mp4") || f.mimeType?.includes("audio/webm"))
+      ) ??
+      formats.find((f) => !f.hasVideo && f.hasAudio) ??
+      ytdl.chooseFormat(formats, { quality: "highestaudio" });
 
-  ytdlp.stderr.on("data", (chunk: Buffer) => {
-    req.log.warn({ msg: chunk.toString().trim() }, "yt-dlp warning");
-  });
+    const mimeType =
+      audioFormat?.mimeType?.split(";")[0] ?? "audio/mp4";
 
-  ytdlp.on("error", (err) => {
-    req.log.error({ err }, "yt-dlp spawn error");
+    res.setHeader("Content-Type", mimeType);
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Cache-Control", "no-cache");
+
+    const stream = ytdl(url, { format: audioFormat });
+
+    stream.on("error", (err: Error) => {
+      req.log.error({ err }, "ytdl stream error");
+      if (!res.headersSent) res.status(500).json({ error: "Stream failed" });
+      else res.end();
+    });
+
+    req.on("close", () => stream.destroy());
+
+    stream.pipe(res);
+  } catch (err) {
+    req.log.error({ err }, "ytdl stream setup error");
     if (!res.headersSent) res.status(500).json({ error: "Stream failed" });
     else res.end();
-  });
-
-  ytdlp.on("close", (code) => {
-    if (code !== 0 && code !== null) {
-      req.log.error({ code }, "yt-dlp exited with error");
-    }
-    res.end();
-  });
-
-  req.on("close", () => {
-    ytdlp.kill("SIGTERM");
-  });
+  }
 });
 
 export default router;

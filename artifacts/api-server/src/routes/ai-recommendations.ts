@@ -5,9 +5,15 @@ import { createRequire } from "module";
 const require = createRequire(import.meta.url);
 const router = Router();
 
-const openai = new OpenAI({
-  apiKey: process.env["OPENAI_API_KEY"],
-});
+let _openai: OpenAI | null = null;
+function getOpenAI(): OpenAI {
+  if (!_openai) {
+    const apiKey = process.env["OPENAI_API_KEY"];
+    if (!apiKey) throw new Error("OPENAI_API_KEY is not set");
+    _openai = new OpenAI({ apiKey });
+  }
+  return _openai;
+}
 
 interface YtsrVideo {
   type: string;
@@ -104,7 +110,7 @@ Format (strict JSON array, no markdown):
   ...
 ]`;
 
-    const completion = await openai.chat.completions.create({
+    const completion = await getOpenAI().chat.completions.create({
       model: "gpt-4o-mini",
       max_tokens: 1500,
       messages: [
@@ -154,7 +160,7 @@ router.post("/ai/vibe-playlist", async (req, res) => {
     const { vibe } = req.body as { vibe?: string };
     if (!vibe) return res.status(400).json({ error: "vibe is required" });
 
-    const completion = await openai.chat.completions.create({
+    const completion = await getOpenAI().chat.completions.create({
       model: "gpt-4o-mini",
       max_tokens: 1200,
       messages: [
@@ -207,7 +213,7 @@ router.post("/ai/similar", async (req, res) => {
     const { name, artist } = req.body as { name?: string; artist?: string };
     if (!name || !artist) return res.status(400).json({ error: "name and artist required" });
 
-    const completion = await openai.chat.completions.create({
+    const completion = await getOpenAI().chat.completions.create({
       model: "gpt-4o-mini",
       max_tokens: 900,
       messages: [
