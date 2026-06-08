@@ -10,13 +10,16 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: spotify
+    description: Spotify metadata operations
+  - name: youtube
+    description: YouTube audio operations
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +27,95 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /spotify/search:
+    get:
+      operationId: spotifySearch
+      tags: [spotify]
+      summary: Search Spotify for tracks, artists, albums
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: type
+          in: query
+          required: false
+          schema:
+            type: string
+            default: track
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: Search results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpotifySearchResult"
+
+  /spotify/featured:
+    get:
+      operationId: spotifyFeatured
+      tags: [spotify]
+      summary: Get featured new releases
+      responses:
+        "200":
+          description: Featured albums and tracks
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpotifyFeaturedResult"
+
+  /spotify/track/{id}:
+    get:
+      operationId: spotifyGetTrack
+      tags: [spotify]
+      summary: Get track by Spotify ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Track details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpotifyTrack"
+
+  /youtube/stream:
+    get:
+      operationId: youtubeStream
+      tags: [youtube]
+      summary: Get YouTube audio stream URL for a track query
+      parameters:
+        - name: query
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Audio stream URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/YoutubeStreamResult"
+        "404":
+          description: No matching video found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResult"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +126,130 @@ components:
       required:
         - status
 
+    SpotifyArtist:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+      required:
+        - id
+        - name
+
+    SpotifyImage:
+      type: object
+      properties:
+        url:
+          type: string
+        width:
+          type: integer
+        height:
+          type: integer
+      required:
+        - url
+
+    SpotifyAlbum:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        images:
+          type: array
+          items:
+            $ref: "#/components/schemas/SpotifyImage"
+        releaseDate:
+          type: string
+        artists:
+          type: array
+          items:
+            $ref: "#/components/schemas/SpotifyArtist"
+      required:
+        - id
+        - name
+        - images
+        - artists
+
+    SpotifyTrack:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        artists:
+          type: array
+          items:
+            $ref: "#/components/schemas/SpotifyArtist"
+        album:
+          $ref: "#/components/schemas/SpotifyAlbum"
+        durationMs:
+          type: integer
+        previewUrl:
+          type: string
+          nullable: true
+        explicit:
+          type: boolean
+      required:
+        - id
+        - name
+        - artists
+        - album
+        - durationMs
+        - explicit
+
+    SpotifySearchResult:
+      type: object
+      properties:
+        tracks:
+          type: array
+          items:
+            $ref: "#/components/schemas/SpotifyTrack"
+        albums:
+          type: array
+          items:
+            $ref: "#/components/schemas/SpotifyAlbum"
+      required:
+        - tracks
+        - albums
+
+    SpotifyFeaturedResult:
+      type: object
+      properties:
+        newReleases:
+          type: array
+          items:
+            $ref: "#/components/schemas/SpotifyAlbum"
+        featuredTracks:
+          type: array
+          items:
+            $ref: "#/components/schemas/SpotifyTrack"
+      required:
+        - newReleases
+        - featuredTracks
+
+    YoutubeStreamResult:
+      type: object
+      properties:
+        streamUrl:
+          type: string
+        videoId:
+          type: string
+        title:
+          type: string
+        duration:
+          type: integer
+      required:
+        - streamUrl
+        - videoId
+        - title
+
+    ErrorResult:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error

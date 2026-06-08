@@ -1,0 +1,8 @@
+uploads = []
+outputs = []
+
+[[generated]]
+id = "ySnOpI3za_r9N75l_2kxg"
+uri = "file://artifacts/music-app/assets/images/icon.png"
+type = "image"
+title = "generated_image"
