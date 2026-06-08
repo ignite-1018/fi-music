@@ -26,8 +26,8 @@ function NativeTabLayout() {
           <Label>Downloads</Label>
         </NativeTabs.Trigger>
         <NativeTabs.Trigger name="account">
-          <Icon sf={{ default: "person.circle", selected: "person.circle.fill" }} />
-          <Label>Account</Label>
+          <Icon sf={{ default: "sparkles", selected: "sparkles" }} />
+          <Label>For You</Label>
         </NativeTabs.Trigger>
       </NativeTabs>
       <MiniPlayer />
@@ -105,12 +105,12 @@ function ClassicTabLayout() {
         <Tabs.Screen
           name="account"
           options={{
-            title: "Account",
+            title: "For You",
             tabBarIcon: ({ color }) =>
               isIOS ? (
-                <SymbolView name="person.circle" tintColor={color} size={22} />
+                <SymbolView name="sparkles" tintColor={color} size={22} />
               ) : (
-                <Feather name="user" size={22} color={color} />
+                <Feather name="cpu" size={22} color={color} />
               ),
           }}
         />
