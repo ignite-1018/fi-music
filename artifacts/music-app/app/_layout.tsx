@@ -16,6 +16,7 @@ import { setBaseUrl } from "@workspace/api-client-react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { LibraryProvider } from "@/contexts/LibraryContext";
 import { PlayerProvider } from "@/contexts/PlayerContext";
+import { useMediaNotification } from "@/hooks/useMediaNotification";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -32,6 +33,11 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+function MediaNotificationBridge() {
+  useMediaNotification();
+  return null;
+}
 
 function RootLayoutNav() {
   return (
@@ -73,6 +79,7 @@ export default function RootLayout() {
             <KeyboardProvider>
               <LibraryProvider>
                 <PlayerProvider>
+                  <MediaNotificationBridge />
                   <RootLayoutNav />
                 </PlayerProvider>
               </LibraryProvider>

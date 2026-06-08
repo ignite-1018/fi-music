@@ -7,6 +7,7 @@ import {
   ActivityIndicator,
   Animated,
   Dimensions,
+  Easing,
   FlatList,
   Modal,
   Platform,
@@ -22,6 +23,7 @@ import type { YTTrack } from "@workspace/api-client-react";
 import { useLibrary } from "@/contexts/LibraryContext";
 import { usePlayer } from "@/contexts/PlayerContext";
 import { useColors } from "@/hooks/useColors";
+import { AnimatedEqualizer } from "@/components/AnimatedEqualizer";
 
 const { width } = Dimensions.get("window");
 const ART_SIZE = width - 48;
@@ -41,6 +43,239 @@ function formatTimeLeft(endMs: number) {
   const m = Math.floor(s / 60);
   const sec = s % 60;
   return `${m}:${sec.toString().padStart(2, "0")}`;
+}
+
+// ── Pulsing ring around album art ──────────────────────────────────────────
+function PulseRing({
+  size,
+  delay,
+  color,
+  isPlaying,
+}: {
+  size: number;
+  delay: number;
+  color: string;
+  isPlaying: boolean;
+}) {
+  const scale = useRef(new Animated.Value(1)).current;
+  const opacity = useRef(new Animated.Value(0)).current;
+  const loopRef = useRef<Animated.CompositeAnimation | null>(null);
+
+  useEffect(() => {
+    if (loopRef.current) {
+      loopRef.current.stop();
+      loopRef.current = null;
+    }
+    if (!isPlaying) {
+      Animated.timing(opacity, { toValue: 0, duration: 300, useNativeDriver: true }).start();
+      return;
+    }
+
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.delay(delay),
+        Animated.parallel([
+          Animated.timing(scale, {
+            toValue: 1.35,
+            duration: 2000,
+            easing: Easing.out(Easing.quad),
+            useNativeDriver: true,
+          }),
+          Animated.sequence([
+            Animated.timing(opacity, {
+              toValue: 0.55,
+              duration: 200,
+              useNativeDriver: true,
+            }),
+            Animated.timing(opacity, {
+              toValue: 0,
+              duration: 1800,
+              useNativeDriver: true,
+            }),
+          ]),
+        ]),
+        Animated.parallel([
+          Animated.timing(scale, { toValue: 1, duration: 0, useNativeDriver: true }),
+        ]),
+      ])
+    );
+    loopRef.current = loop;
+    loop.start();
+
+    return () => {
+      loopRef.current?.stop();
+      loopRef.current = null;
+    };
+  }, [isPlaying]);
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={{
+        position: "absolute",
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        borderWidth: 1.5,
+        borderColor: color,
+        opacity,
+        transform: [{ scale }],
+      }}
+    />
+  );
+}
+
+// ── Rotating vinyl record overlay ─────────────────────────────────────────
+function VinylSpin({
+  size,
+  isPlaying,
+}: {
+  size: number;
+  isPlaying: boolean;
+}) {
+  const rot = useRef(new Animated.Value(0)).current;
+  const loopRef = useRef<Animated.CompositeAnimation | null>(null);
+  const lastVal = useRef(0);
+
+  useEffect(() => {
+    rot.addListener(({ value }) => {
+      lastVal.current = value;
+    });
+    return () => rot.removeAllListeners();
+  }, []);
+
+  useEffect(() => {
+    if (loopRef.current) {
+      loopRef.current.stop();
+      loopRef.current = null;
+    }
+    if (!isPlaying) return;
+
+    const remaining = 1 - (lastVal.current % 1);
+    const firstDur = remaining * 8000;
+
+    const first = Animated.timing(rot, {
+      toValue: Math.ceil(lastVal.current) + 1,
+      duration: firstDur,
+      easing: Easing.linear,
+      useNativeDriver: true,
+    });
+
+    first.start(() => {
+      const loop = Animated.loop(
+        Animated.timing(rot, {
+          toValue: rot.__getValue() + 1,
+          duration: 8000,
+          easing: Easing.linear,
+          useNativeDriver: true,
+        })
+      );
+      loopRef.current = loop;
+      loop.start();
+    });
+  }, [isPlaying]);
+
+  const spin = rot.interpolate({
+    inputRange: [0, 1],
+    outputRange: ["0deg", "360deg"],
+  });
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={{
+        position: "absolute",
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        transform: [{ rotate: spin }],
+      }}
+    >
+      {/* Vinyl grooves overlay */}
+      {[0.92, 0.78, 0.64].map((r, i) => (
+        <View
+          key={i}
+          style={{
+            position: "absolute",
+            width: size * r,
+            height: size * r,
+            borderRadius: (size * r) / 2,
+            borderWidth: 0.5,
+            borderColor: "rgba(255,255,255,0.08)",
+            top: (size * (1 - r)) / 2,
+            left: (size * (1 - r)) / 2,
+          }}
+        />
+      ))}
+      {/* Center hole */}
+      <View
+        style={{
+          position: "absolute",
+          width: 18,
+          height: 18,
+          borderRadius: 9,
+          backgroundColor: "rgba(0,0,0,0.7)",
+          top: size / 2 - 9,
+          left: size / 2 - 9,
+          borderWidth: 1,
+          borderColor: "rgba(255,255,255,0.15)",
+        }}
+      />
+    </Animated.View>
+  );
+}
+
+// ── Play button glow pulse ────────────────────────────────────────────────
+function PlayButtonGlow({
+  size,
+  color,
+  isPlaying,
+}: {
+  size: number;
+  color: string;
+  isPlaying: boolean;
+}) {
+  const glowOpacity = useRef(new Animated.Value(0)).current;
+  const loopRef = useRef<Animated.CompositeAnimation | null>(null);
+
+  useEffect(() => {
+    if (loopRef.current) {
+      loopRef.current.stop();
+      loopRef.current = null;
+    }
+    if (!isPlaying) {
+      Animated.timing(glowOpacity, { toValue: 0, duration: 300, useNativeDriver: true }).start();
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(glowOpacity, { toValue: 0.45, duration: 900, useNativeDriver: true }),
+        Animated.timing(glowOpacity, { toValue: 0.15, duration: 900, useNativeDriver: true }),
+      ])
+    );
+    loopRef.current = loop;
+    loop.start();
+    return () => {
+      loopRef.current?.stop();
+      loopRef.current = null;
+    };
+  }, [isPlaying]);
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={{
+        position: "absolute",
+        width: size + 24,
+        height: size + 24,
+        borderRadius: (size + 24) / 2,
+        backgroundColor: color,
+        opacity: glowOpacity,
+        top: -12,
+        left: -12,
+      }}
+    />
+  );
 }
 
 function useLyrics(artist: string | null, title: string | null) {
@@ -218,10 +453,7 @@ function SleepTimerModal({
             {options.map((min) => (
               <TouchableOpacity
                 key={min}
-                style={[
-                  styles.timerOption,
-                  { backgroundColor: colors.background },
-                ]}
+                style={[styles.timerOption, { backgroundColor: colors.background }]}
                 onPress={() => {
                   setSleepTimer(min);
                   onClose();
@@ -276,15 +508,33 @@ export default function PlayerScreen() {
   const [sleepModalVisible, setSleepModalVisible] = useState(false);
 
   const artScale = useRef(new Animated.Value(1)).current;
+  const trackEntrance = useRef(new Animated.Value(0)).current;
+  const prevTrackId = useRef<string | null>(null);
 
+  // Album art scale when play/pause
   useEffect(() => {
     Animated.spring(artScale, {
-      toValue: isPlaying ? 1 : 0.92,
+      toValue: isPlaying ? 1 : 0.9,
       useNativeDriver: true,
-      tension: 80,
-      friction: 10,
+      tension: 70,
+      friction: 8,
     }).start();
   }, [isPlaying]);
+
+  // Track change entrance animation
+  useEffect(() => {
+    if (!currentTrack) return;
+    if (currentTrack.id !== prevTrackId.current) {
+      prevTrackId.current = currentTrack.id;
+      trackEntrance.setValue(0);
+      Animated.spring(trackEntrance, {
+        toValue: 1,
+        useNativeDriver: true,
+        tension: 60,
+        friction: 10,
+      }).start();
+    }
+  }, [currentTrack?.id]);
 
   const topPad = Platform.OS === "web" ? 67 : insets.top;
   const botPad = Platform.OS === "web" ? 34 : insets.bottom;
@@ -314,13 +564,17 @@ export default function PlayerScreen() {
   const isDownloading = downloadProgress[currentTrack.id] !== undefined;
   const progressPct = duration > 0 ? position / duration : 0;
 
-  const repeatIcon =
-    repeatMode === "one" ? "repeat" : repeatMode === "all" ? "repeat" : "repeat";
   const repeatColor =
     repeatMode !== "off" ? colors.primary : colors.mutedForeground;
 
+  const trackTranslateY = trackEntrance.interpolate({
+    inputRange: [0, 1],
+    outputRange: [30, 0],
+  });
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
+      {/* Blurred background */}
       <Image
         source={{ uri: currentTrack.thumbnail }}
         style={StyleSheet.absoluteFill}
@@ -328,9 +582,9 @@ export default function PlayerScreen() {
         blurRadius={60}
       />
       <LinearGradient
-        colors={["rgba(0,0,0,0.45)", "rgba(15,15,15,0.88)", "#0f0f0f"]}
+        colors={["rgba(0,0,0,0.35)", "rgba(15,15,15,0.9)", "#0f0f0f"]}
         style={StyleSheet.absoluteFill}
-        locations={[0, 0.5, 0.8]}
+        locations={[0, 0.45, 0.75]}
       />
 
       <View style={[styles.inner, { paddingTop: topPad + 8, paddingBottom: botPad + 16 }]}>
@@ -368,21 +622,41 @@ export default function PlayerScreen() {
                   { color: activeTab === tab ? "#fff" : colors.mutedForeground },
                 ]}
               >
-                {tab === "player" ? "NOW PLAYING" : tab === "lyrics" ? "LYRICS" : `UP NEXT${queue.length > 0 ? ` · ${queue.length}` : ""}`}
+                {tab === "player"
+                  ? "NOW PLAYING"
+                  : tab === "lyrics"
+                  ? "LYRICS"
+                  : `UP NEXT${queue.length > 0 ? ` · ${queue.length}` : ""}`}
               </Text>
             </Pressable>
           ))}
         </View>
 
-        {/* Main Content Area */}
+        {/* Main Content */}
         {activeTab === "player" && (
           <View style={styles.artContainer}>
-            <Animated.View style={{ transform: [{ scale: artScale }] }}>
+            {/* Pulsing rings */}
+            <PulseRing size={ART_SIZE + 24} delay={0} color={colors.primary} isPlaying={isPlaying} />
+            <PulseRing size={ART_SIZE + 24} delay={700} color={colors.primary} isPlaying={isPlaying} />
+            <PulseRing size={ART_SIZE + 24} delay={1400} color={colors.primary} isPlaying={isPlaying} />
+
+            <Animated.View
+              style={{
+                transform: [{ scale: artScale }],
+                shadowColor: colors.primary,
+                shadowOffset: { width: 0, height: 8 },
+                shadowOpacity: isPlaying ? 0.5 : 0.2,
+                shadowRadius: 24,
+                elevation: 20,
+              }}
+            >
               <Image
                 source={{ uri: currentTrack.thumbnail }}
                 style={[styles.art, { width: ART_SIZE, height: ART_SIZE }]}
                 contentFit="cover"
               />
+              {/* Vinyl spin overlay */}
+              <VinylSpin size={ART_SIZE} isPlaying={isPlaying} />
             </Animated.View>
           </View>
         )}
@@ -399,24 +673,39 @@ export default function PlayerScreen() {
           </View>
         )}
 
-        {/* Track Info + Like */}
-        <View style={styles.trackRow}>
+        {/* Track Info + Like + Equalizer */}
+        <Animated.View
+          style={[
+            styles.trackRow,
+            {
+              opacity: trackEntrance,
+              transform: [{ translateY: trackTranslateY }],
+            },
+          ]}
+        >
           <View style={styles.trackText}>
-            <Text style={[styles.trackName, { color: colors.foreground }]} numberOfLines={2}>
-              {currentTrack.name}
-            </Text>
+            <View style={styles.trackNameRow}>
+              <Text style={[styles.trackName, { color: colors.foreground }]} numberOfLines={1}>
+                {currentTrack.name}
+              </Text>
+              {isPlaying && (
+                <View style={styles.equalizerWrap}>
+                  <AnimatedEqualizer isPlaying={isPlaying} color={colors.primary} />
+                </View>
+              )}
+            </View>
             <Text style={[styles.artistName, { color: colors.mutedForeground }]} numberOfLines={1}>
               {currentTrack.artist}
             </Text>
           </View>
           <Pressable onPress={() => toggleLike(currentTrack)} hitSlop={12}>
             <Feather
-              name={liked ? "heart" : "heart"}
+              name="heart"
               size={24}
               color={liked ? colors.primary : colors.mutedForeground}
             />
           </Pressable>
-        </View>
+        </Animated.View>
 
         {/* Progress Bar */}
         <View style={styles.progressArea}>
@@ -453,20 +742,25 @@ export default function PlayerScreen() {
 
         {/* Controls */}
         <View style={styles.controls}>
-          <Pressable hitSlop={12} onPress={() => prev().catch(() => null)}>
+          <Pressable hitSlop={16} onPress={() => prev().catch(() => null)} style={styles.ctrlBtn}>
             <Feather name="skip-back" size={30} color={colors.foreground} />
           </Pressable>
-          <Pressable
-            style={[styles.playBtn, { backgroundColor: colors.primary }]}
-            onPress={() => (isPlaying ? pause() : resume()).catch(() => null)}
-          >
-            {isLoading ? (
-              <ActivityIndicator color="#fff" size="small" />
-            ) : (
-              <Feather name={isPlaying ? "pause" : "play"} size={30} color="#fff" />
-            )}
-          </Pressable>
-          <Pressable hitSlop={12} onPress={() => next().catch(() => null)}>
+
+          <View style={styles.playBtnWrap}>
+            <PlayButtonGlow size={68} color={colors.primary} isPlaying={isPlaying} />
+            <Pressable
+              style={[styles.playBtn, { backgroundColor: colors.primary }]}
+              onPress={() => (isPlaying ? pause() : resume()).catch(() => null)}
+            >
+              {isLoading ? (
+                <ActivityIndicator color="#fff" size="small" />
+              ) : (
+                <Feather name={isPlaying ? "pause" : "play"} size={30} color="#fff" />
+              )}
+            </Pressable>
+          </View>
+
+          <Pressable hitSlop={16} onPress={() => next().catch(() => null)} style={styles.ctrlBtn}>
             <Feather name="skip-forward" size={30} color={colors.foreground} />
           </Pressable>
         </View>
@@ -501,7 +795,7 @@ export default function PlayerScreen() {
 
           <Pressable hitSlop={12} onPress={toggleRepeat}>
             <View style={styles.extraBtn}>
-              <Feather name={repeatIcon} size={20} color={repeatColor} />
+              <Feather name="repeat" size={20} color={repeatColor} />
               {repeatMode === "one" && (
                 <View style={styles.repeatOneBadge}>
                   <Text style={styles.repeatOneText}>1</Text>
@@ -582,14 +876,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 8,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 16 },
-    shadowOpacity: 0.6,
-    shadowRadius: 32,
-    elevation: 20,
   },
   art: {
-    borderRadius: 8,
+    borderRadius: 12,
     backgroundColor: "#282828",
   },
 
@@ -642,11 +931,20 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   trackText: { flex: 1 },
+  trackNameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginBottom: 4,
+  },
   trackName: {
     fontSize: 20,
     fontFamily: "Inter_700Bold",
     letterSpacing: -0.3,
-    marginBottom: 4,
+    flexShrink: 1,
+  },
+  equalizerWrap: {
+    paddingBottom: 2,
   },
   artistName: {
     fontSize: 14,
@@ -689,8 +987,16 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 40,
+    gap: 44,
     marginBottom: 22,
+  },
+  ctrlBtn: {
+    padding: 4,
+  },
+  playBtnWrap: {
+    position: "relative",
+    alignItems: "center",
+    justifyContent: "center",
   },
   playBtn: {
     width: 68,
@@ -748,8 +1054,8 @@ const styles = StyleSheet.create({
   modalSheet: {
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
-    padding: 24,
-    paddingBottom: 40,
+    padding: 20,
+    paddingBottom: 36,
     gap: 16,
   },
   modalHandle: {
@@ -769,21 +1075,18 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: "Inter_400Regular",
     textAlign: "center",
-    marginTop: -8,
   },
   timerActive: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 10,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
     gap: 8,
+    padding: 12,
+    borderRadius: 10,
   },
   timerActiveText: {
-    fontSize: 14,
-    fontFamily: "Inter_600SemiBold",
     flex: 1,
+    fontSize: 14,
+    fontFamily: "Inter_500Medium",
   },
   timerCancelText: {
     fontSize: 13,
@@ -791,15 +1094,13 @@ const styles = StyleSheet.create({
   },
   timerGrid: {
     flexDirection: "row",
-    justifyContent: "space-between",
     gap: 10,
   },
   timerOption: {
     flex: 1,
+    paddingVertical: 14,
     borderRadius: 12,
-    paddingVertical: 16,
     alignItems: "center",
-    gap: 2,
   },
   timerMinutes: {
     fontSize: 22,
@@ -812,9 +1113,8 @@ const styles = StyleSheet.create({
   timerDismiss: {
     borderWidth: 1,
     borderRadius: 12,
-    paddingVertical: 12,
+    paddingVertical: 13,
     alignItems: "center",
-    marginTop: -4,
   },
   timerDismissText: {
     fontSize: 14,

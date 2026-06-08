@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { createRequire } from "module";
+import { Readable } from "stream";
 
 const require = createRequire(import.meta.url);
 const router = Router();
@@ -171,6 +172,19 @@ router.get("/youtube/lyrics", async (req, res) => {
   }
 });
 
+// play-dl types
+interface PlayDlStream {
+  stream: Readable;
+  type: string;
+}
+
+interface PlayDlModule {
+  stream: (
+    url: string,
+    opts?: { quality?: number; discordPlayerCompatibility?: boolean }
+  ) => Promise<PlayDlStream>;
+}
+
 router.get("/youtube/stream", async (req, res) => {
   const videoId = req.query["videoId"] as string;
   if (!videoId) return res.status(400).json({ error: "videoId is required" });
@@ -179,46 +193,33 @@ router.get("/youtube/stream", async (req, res) => {
     return res.status(400).json({ error: "Invalid videoId" });
   }
 
+  const url = `https://www.youtube.com/watch?v=${videoId}`;
+
   try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const ytdl = require("@distube/ytdl-core") as any;
-    const url = `https://www.youtube.com/watch?v=${videoId}`;
-
-    const info = await ytdl.getInfo(url);
-    const formats: Array<{ itag: number; mimeType?: string; audioQuality?: string; audioBitrate?: number; hasVideo: boolean; hasAudio: boolean }> =
-      info.formats;
-
-    // Prefer audio-only m4a/aac first, then any audio-only, then best
-    const audioFormat =
-      formats.find(
-        (f) =>
-          !f.hasVideo &&
-          f.hasAudio &&
-          (f.mimeType?.includes("audio/mp4") || f.mimeType?.includes("audio/webm"))
-      ) ??
-      formats.find((f) => !f.hasVideo && f.hasAudio) ??
-      ytdl.chooseFormat(formats, { quality: "highestaudio" });
+    const playdl = require("play-dl") as PlayDlModule;
+    const { stream: audioStream, type } = await playdl.stream(url, { quality: 2 });
 
     const mimeType =
-      audioFormat?.mimeType?.split(";")[0] ?? "audio/mp4";
+      type === "opus"
+        ? "audio/ogg; codecs=opus"
+        : type === "webm"
+        ? "audio/webm"
+        : "audio/mp4";
 
     res.setHeader("Content-Type", mimeType);
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Cache-Control", "no-cache");
 
-    const stream = ytdl(url, { format: audioFormat });
-
-    stream.on("error", (err: Error) => {
-      req.log.error({ err }, "ytdl stream error");
+    audioStream.on("error", (err: Error) => {
+      req.log.error({ err }, "play-dl stream error");
       if (!res.headersSent) res.status(500).json({ error: "Stream failed" });
       else res.end();
     });
 
-    req.on("close", () => stream.destroy());
-
-    stream.pipe(res);
+    req.on("close", () => audioStream.destroy());
+    audioStream.pipe(res);
   } catch (err) {
-    req.log.error({ err }, "ytdl stream setup error");
+    req.log.error({ err }, "Stream setup error");
     if (!res.headersSent) res.status(500).json({ error: "Stream failed" });
     else res.end();
   }

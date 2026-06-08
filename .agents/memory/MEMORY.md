@@ -1,2 +1,3 @@
-- [YouTube search/playlist libs](youtube-libs.md) — ytsr@3.8.4 logs errors for new YT types but still returns results; ytpl works for public playlists; @distube/ytdl-core for audio extraction
+- [YouTube search/playlist libs](youtube-libs.md) — ytsr@3.8.4 logs errors for new YT types but still returns results; ytpl works for public playlists; use play-dl for audio streaming (not @distube/ytdl-core — bot-detected)
 - [Spotify API deprecations](spotify-api.md) — /browse/new-releases endpoint deprecated Nov 2024; use search?q=tag:new instead; client-credentials only work for non-restricted endpoints
+- [Expo SDK 54 package versions](expo-sdk54-versions.md) — key compatible versions for SDK 54 in this project
