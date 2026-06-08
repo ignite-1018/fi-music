@@ -145,6 +145,33 @@ router.get("/youtube/playlist", async (req, res) => {
   }
 });
 
+router.get("/youtube/lyrics", async (req, res) => {
+  try {
+    const artist = req.query["artist"] as string;
+    const title = req.query["title"] as string;
+    if (!artist || !title)
+      return res.status(400).json({ error: "artist and title are required" });
+
+    const cleanTitle = title.replace(/\(.*?\)|\[.*?\]/g, "").trim();
+    const url = `https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(cleanTitle)}`;
+    const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
+
+    if (!response.ok) {
+      return res.status(404).json({ error: "Lyrics not found" });
+    }
+
+    const data = (await response.json()) as { lyrics?: string; error?: string };
+    if (data.error || !data.lyrics) {
+      return res.status(404).json({ error: "Lyrics not found" });
+    }
+
+    return res.json({ lyrics: data.lyrics.trim() });
+  } catch (err) {
+    req.log.error({ err }, "Lyrics fetch error");
+    return res.status(500).json({ error: "Failed to fetch lyrics" });
+  }
+});
+
 router.get("/youtube/stream", async (req, res) => {
   try {
     const videoId = req.query["videoId"] as string;
