@@ -96,6 +96,8 @@ async function buildAll() {
       "wrangler",
       "zeromq",
       "zeromq-prebuilt",
+      "play-opus",
+      "opusscript",
       "playwright",
       "puppeteer",
       "puppeteer-core",

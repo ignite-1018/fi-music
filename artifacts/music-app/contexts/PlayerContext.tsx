@@ -134,18 +134,16 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     [unloadSound]
   );
 
-  const getStreamUrl = useCallback(async (track: YTTrack): Promise<string> => {
+  const getStreamUrl = useCallback((track: YTTrack): string => {
     const domain = process.env["EXPO_PUBLIC_DOMAIN"];
     const base = domain ? `https://${domain}` : "";
-    const res = await fetch(`${base}/api/youtube/stream?videoId=${encodeURIComponent(track.id)}`);
-    if (!res.ok) throw new Error("Stream fetch failed");
-    const data = (await res.json()) as { streamUrl: string };
-    return data.streamUrl;
+    // Server proxies the audio — no CORS issues, no expiring CDN URLs
+    return `${base}/api/youtube/stream?videoId=${encodeURIComponent(track.id)}`;
   }, []);
 
   const playTrack = useCallback(
     async (track: YTTrack) => {
-      const uri = await getStreamUrl(track);
+      const uri = getStreamUrl(track);
       await loadAndPlay(uri, track);
     },
     [getStreamUrl, loadAndPlay]

@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { createRequire } from "module";
-import ytdl from "@distube/ytdl-core";
+import { spawn } from "child_process";
 
 const require = createRequire(import.meta.url);
 const router = Router();
@@ -172,33 +172,58 @@ router.get("/youtube/lyrics", async (req, res) => {
   }
 });
 
-router.get("/youtube/stream", async (req, res) => {
-  try {
-    const videoId = req.query["videoId"] as string;
-    if (!videoId) return res.status(400).json({ error: "videoId is required" });
+router.get("/youtube/stream", (req, res) => {
+  const videoId = req.query["videoId"] as string;
+  if (!videoId) return res.status(400).json({ error: "videoId is required" });
 
-    const videoUrl = `https://www.youtube.com/watch?v=${videoId}`;
-    const info = await ytdl.getInfo(videoUrl);
-
-    const format = ytdl.chooseFormat(info.formats, {
-      quality: "highestaudio",
-      filter: "audioonly",
-    });
-
-    if (!format?.url) {
-      return res.status(404).json({ error: "No audio format available" });
-    }
-
-    return res.json({
-      streamUrl: format.url,
-      videoId,
-      title: info.videoDetails.title,
-      durationMs: parseInt(info.videoDetails.lengthSeconds ?? "0", 10) * 1000,
-    });
-  } catch (err) {
-    req.log.error({ err }, "YouTube stream error");
-    return res.status(500).json({ error: "Stream fetch failed" });
+  // Validate videoId is alphanumeric + safe chars only
+  if (!/^[A-Za-z0-9_-]{1,20}$/.test(videoId)) {
+    return res.status(400).json({ error: "Invalid videoId" });
   }
+
+  res.setHeader("Content-Type", "audio/mp4");
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Transfer-Encoding", "chunked");
+  res.status(200);
+
+  // yt-dlp handles YouTube's current cipher/SABR streaming correctly.
+  // -o - pipes audio bytes to stdout; bestaudio[ext=m4a] gives AAC audio
+  // that expo-av can play without transcoding.
+  const ytdlp = spawn("yt-dlp", [
+    "--format",
+    "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best",
+    "--output",
+    "-",
+    "--no-playlist",
+    "--quiet",
+    "--no-warnings",
+    "--",
+    videoId,
+  ]);
+
+  ytdlp.stdout.pipe(res);
+
+  ytdlp.stderr.on("data", (chunk: Buffer) => {
+    req.log.warn({ msg: chunk.toString().trim() }, "yt-dlp warning");
+  });
+
+  ytdlp.on("error", (err) => {
+    req.log.error({ err }, "yt-dlp spawn error");
+    if (!res.headersSent) res.status(500).json({ error: "Stream failed" });
+    else res.end();
+  });
+
+  ytdlp.on("close", (code) => {
+    if (code !== 0 && code !== null) {
+      req.log.error({ code }, "yt-dlp exited with error");
+    }
+    res.end();
+  });
+
+  req.on("close", () => {
+    ytdlp.kill("SIGTERM");
+  });
 });
 
 export default router;
