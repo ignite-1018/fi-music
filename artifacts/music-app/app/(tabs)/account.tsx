@@ -1,7 +1,6 @@
 import { Feather } from "@expo/vector-icons";
 import { Image } from "expo-image";
-import { useRouter } from "expo-router";
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -14,29 +13,140 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import {
-  useAccountStatus,
-  useAccountPlaylists,
-  useAccountRecommendations,
-  useAccountPlaylistTracks,
-} from "@workspace/api-client-react";
-import type { AccountPlaylist, YTTrack } from "@workspace/api-client-react";
+import type { YTTrack } from "@workspace/api-client-react";
+import { useGoogleAuth } from "@/contexts/GoogleAuthContext";
 import { usePlayer } from "@/contexts/PlayerContext";
 import { useColors } from "@/hooks/useColors";
 import { TrackItem } from "@/components/TrackItem";
 
+// ─── YouTube API types ─────────────────────────────────────────────────────────
+interface YTPlaylistItem {
+  id: string;
+  snippet: {
+    title: string;
+    description?: string;
+    thumbnails?: { medium?: { url: string }; default?: { url: string } };
+    resourceId?: { videoId?: string };
+    videoOwnerChannelTitle?: string;
+  };
+  contentDetails?: { itemCount?: number };
+  status?: { privacyStatus?: string };
+}
+interface YTPlaylistList {
+  items?: YTPlaylistItem[];
+}
+interface YTPlaylistItems {
+  items?: YTPlaylistItem[];
+}
+
+interface UserPlaylist {
+  id: string;
+  title: string;
+  thumbnail: string;
+  itemCount: number;
+  privacy: string;
+}
+
+const CLIENT_ID = process.env["EXPO_PUBLIC_GOOGLE_CLIENT_ID"] ?? "";
+
+// ─── Setup required screen ─────────────────────────────────────────────────────
+function SetupRequired() {
+  const colors = useColors();
+  return (
+    <View style={styles.centered}>
+      <View style={[styles.setupCard, { backgroundColor: colors.card }]}>
+        <Feather name="alert-circle" size={36} color={colors.primary} />
+        <Text style={[styles.setupTitle, { color: colors.foreground }]}>
+          Google Client ID Required
+        </Text>
+        <Text style={[styles.setupDesc, { color: colors.mutedForeground }]}>
+          To enable Google sign-in, add{" "}
+          <Text style={{ color: colors.primary, fontFamily: "Inter_600SemiBold" }}>
+            EXPO_PUBLIC_GOOGLE_CLIENT_ID
+          </Text>{" "}
+          as an environment variable.
+        </Text>
+        <View style={[styles.setupSteps, { backgroundColor: colors.background }]}>
+          {[
+            "Go to console.cloud.google.com",
+            "Enable YouTube Data API v3",
+            'Create OAuth 2.0 Web Client ID',
+            "Add EXPO_PUBLIC_GOOGLE_CLIENT_ID secret",
+          ].map((step, i) => (
+            <View key={i} style={styles.setupStep}>
+              <View style={[styles.stepNum, { backgroundColor: colors.primary }]}>
+                <Text style={styles.stepNumText}>{i + 1}</Text>
+              </View>
+              <Text style={[styles.stepText, { color: colors.foreground }]}>{step}</Text>
+            </View>
+          ))}
+        </View>
+      </View>
+    </View>
+  );
+}
+
+// ─── Sign-in screen ────────────────────────────────────────────────────────────
+function SignInView() {
+  const colors = useColors();
+  const { signIn, isSigningIn } = useGoogleAuth();
+
+  return (
+    <View style={styles.centered}>
+      <View style={[styles.signInCard, { backgroundColor: colors.card }]}>
+        <View style={styles.googleLogo}>
+          <Text style={styles.googleG}>G</Text>
+        </View>
+
+        <Text style={[styles.signInTitle, { color: colors.foreground }]}>
+          Connect your Google Account
+        </Text>
+        <Text style={[styles.signInSubtitle, { color: colors.mutedForeground }]}>
+          Access your YouTube playlists (including private ones) and liked videos right inside the app.
+        </Text>
+
+        <View style={styles.featureList}>
+          {[
+            { icon: "lock" as const, label: "Private & unlisted playlists" },
+            { icon: "thumbs-up" as const, label: "Your liked videos" },
+            { icon: "list" as const, label: "All your YouTube playlists" },
+          ].map((f) => (
+            <View key={f.label} style={styles.featureRow}>
+              <Feather name={f.icon} size={15} color={colors.primary} />
+              <Text style={[styles.featureText, { color: colors.foreground }]}>{f.label}</Text>
+            </View>
+          ))}
+        </View>
+
+        <TouchableOpacity
+          style={[styles.googleBtn, { opacity: isSigningIn ? 0.7 : 1 }]}
+          onPress={() => signIn().catch(() => null)}
+          disabled={isSigningIn}
+          activeOpacity={0.8}
+        >
+          {isSigningIn ? (
+            <ActivityIndicator color="#1a1a1a" size="small" />
+          ) : (
+            <Text style={styles.googleBtnText}>Sign in with Google</Text>
+          )}
+        </TouchableOpacity>
+
+        <Text style={[styles.privacyNote, { color: colors.mutedForeground }]}>
+          Only YouTube data is accessed. Your account is never modified.
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+// ─── Privacy badge ─────────────────────────────────────────────────────────────
 function PrivacyBadge({ privacy }: { privacy: string }) {
   const colors = useColors();
+  if (privacy === "public") return null;
   const isPrivate = privacy === "private";
-  const isUnlisted = privacy === "unlisted";
-  if (!isPrivate && !isUnlisted) return null;
   return (
-    <View style={[styles.privacyBadge, { backgroundColor: isPrivate ? colors.primary + "33" : colors.mutedForeground + "33" }]}>
-      <Feather
-        name={isPrivate ? "lock" : "eye-off"}
-        size={10}
-        color={isPrivate ? colors.primary : colors.mutedForeground}
-      />
+    <View style={[styles.privacyBadge, { backgroundColor: isPrivate ? colors.primary + "30" : colors.mutedForeground + "30" }]}>
+      <Feather name={isPrivate ? "lock" : "eye-off"} size={9} color={isPrivate ? colors.primary : colors.mutedForeground} />
       <Text style={[styles.privacyText, { color: isPrivate ? colors.primary : colors.mutedForeground }]}>
         {isPrivate ? "Private" : "Unlisted"}
       </Text>
@@ -44,14 +154,39 @@ function PrivacyBadge({ privacy }: { privacy: string }) {
   );
 }
 
-function PlaylistDetail({ playlist, onBack }: { playlist: AccountPlaylist; onBack: () => void }) {
+// ─── Playlist detail ───────────────────────────────────────────────────────────
+function PlaylistDetail({ playlist, onBack }: { playlist: UserPlaylist; onBack: () => void }) {
   const colors = useColors();
+  const { ytFetch } = useGoogleAuth();
   const { play } = usePlayer();
-  const { data, isLoading } = useAccountPlaylistTracks(
-    { playlistId: playlist.id },
-    { query: { enabled: true } }
-  );
-  const tracks = data?.tracks ?? [];
+  const [tracks, setTracks] = useState<YTTrack[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    ytFetch<YTPlaylistItems>(
+      `/playlistItems?part=snippet,contentDetails&playlistId=${encodeURIComponent(playlist.id)}&maxResults=50`
+    )
+      .then((data) => {
+        const mapped = (data.items ?? [])
+          .filter((item) => item.snippet.resourceId?.videoId)
+          .map((item) => {
+            const vid = item.snippet.resourceId!.videoId!;
+            return {
+              id: vid,
+              name: item.snippet.title,
+              artist: item.snippet.videoOwnerChannelTitle ?? "Unknown",
+              thumbnail:
+                item.snippet.thumbnails?.medium?.url ??
+                item.snippet.thumbnails?.default?.url ??
+                `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
+              durationMs: 0,
+            };
+          });
+        setTracks(mapped);
+      })
+      .catch(() => null)
+      .finally(() => setLoading(false));
+  }, [playlist.id, ytFetch]);
 
   return (
     <View style={{ flex: 1 }}>
@@ -75,13 +210,13 @@ function PlaylistDetail({ playlist, onBack }: { playlist: AccountPlaylist; onBac
             style={[styles.playAllBtn, { backgroundColor: colors.primary }]}
             onPress={() => play(tracks[0]!, tracks.slice(1)).catch(() => null)}
           >
-            <Feather name="play" size={14} color="#fff" />
-            <Text style={styles.playAllText}>Play</Text>
+            <Feather name="play" size={13} color="#fff" />
+            <Text style={styles.playAllText}>Play All</Text>
           </Pressable>
         )}
       </View>
 
-      {isLoading ? (
+      {loading ? (
         <View style={styles.centered}>
           <ActivityIndicator color={colors.primary} size="large" />
         </View>
@@ -89,7 +224,7 @@ function PlaylistDetail({ playlist, onBack }: { playlist: AccountPlaylist; onBac
         <View style={styles.centered}>
           <Feather name="music" size={40} color={colors.mutedForeground} />
           <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
-            No tracks in this playlist
+            No tracks found
           </Text>
         </View>
       ) : (
@@ -106,77 +241,67 @@ function PlaylistDetail({ playlist, onBack }: { playlist: AccountPlaylist; onBac
   );
 }
 
-function RecommendationsSection() {
-  const colors = useColors();
-  const { data, isLoading } = useAccountRecommendations({ query: {} });
-  const tracks = data?.tracks ?? [];
-
-  if (isLoading) {
-    return (
-      <View style={styles.sectionLoader}>
-        <ActivityIndicator color={colors.primary} />
-      </View>
-    );
-  }
-
-  if (tracks.length === 0) {
-    return (
-      <View style={[styles.emptySection, { backgroundColor: colors.card }]}>
-        <Feather name="thumbs-up" size={24} color={colors.mutedForeground} />
-        <Text style={[styles.emptySectionText, { color: colors.mutedForeground }]}>
-          Like some YouTube videos to see recommendations here
-        </Text>
-      </View>
-    );
-  }
-
-  return (
-    <>
-      {tracks.map((track: YTTrack, i: number) => (
-        <TrackItem key={`${track.id}-${i}`} track={track} queue={tracks.slice(i + 1)} showDownload />
-      ))}
-    </>
-  );
-}
-
-function PlaylistCard({ playlist, onPress }: { playlist: AccountPlaylist; onPress: () => void }) {
-  const colors = useColors();
-  return (
-    <TouchableOpacity
-      style={[styles.playlistCard, { backgroundColor: colors.card }]}
-      onPress={onPress}
-      activeOpacity={0.75}
-    >
-      <Image
-        source={{ uri: playlist.thumbnail || "https://i.ytimg.com/vi/default/mqdefault.jpg" }}
-        style={styles.playlistThumb}
-        contentFit="cover"
-      />
-      <View style={styles.playlistInfo}>
-        <Text style={[styles.playlistTitle, { color: colors.foreground }]} numberOfLines={2}>
-          {playlist.title}
-        </Text>
-        <View style={styles.playlistMeta}>
-          <PrivacyBadge privacy={playlist.privacy} />
-          <Text style={[styles.playlistCount, { color: colors.mutedForeground }]}>
-            {playlist.itemCount} songs
-          </Text>
-        </View>
-      </View>
-      <Feather name="chevron-right" size={18} color={colors.mutedForeground} />
-    </TouchableOpacity>
-  );
-}
-
+// ─── Connected view ────────────────────────────────────────────────────────────
 function ConnectedView() {
   const colors = useColors();
-  const { data: statusData } = useAccountStatus({ query: {} });
-  const { data: playlistsData, isLoading: playlistsLoading } = useAccountPlaylists({ query: {} });
-  const [selectedPlaylist, setSelectedPlaylist] = useState<AccountPlaylist | null>(null);
-  const [activeSection, setActiveSection] = useState<"playlists" | "liked">("playlists");
+  const { user, signOut, ytFetch } = useGoogleAuth();
+  const { play } = usePlayer();
 
-  const profile = statusData?.profile;
-  const playlists = playlistsData?.playlists ?? [];
+  const [playlists, setPlaylists] = useState<UserPlaylist[]>([]);
+  const [likedTracks, setLikedTracks] = useState<YTTrack[]>([]);
+  const [loadingPlaylists, setLoadingPlaylists] = useState(true);
+  const [loadingLiked, setLoadingLiked] = useState(true);
+  const [tab, setTab] = useState<"playlists" | "liked">("playlists");
+  const [selectedPlaylist, setSelectedPlaylist] = useState<UserPlaylist | null>(null);
+
+  useEffect(() => {
+    ytFetch<YTPlaylistList>(
+      `/playlists?part=snippet,contentDetails,status&mine=true&maxResults=50`
+    )
+      .then((data) => {
+        setPlaylists(
+          (data.items ?? []).map((item) => ({
+            id: item.id,
+            title: item.snippet.title,
+            thumbnail:
+              item.snippet.thumbnails?.medium?.url ??
+              item.snippet.thumbnails?.default?.url ??
+              "",
+            itemCount: item.contentDetails?.itemCount ?? 0,
+            privacy: item.status?.privacyStatus ?? "public",
+          }))
+        );
+      })
+      .catch(() => null)
+      .finally(() => setLoadingPlaylists(false));
+  }, [ytFetch]);
+
+  useEffect(() => {
+    ytFetch<YTPlaylistItems>(
+      `/playlistItems?part=snippet,contentDetails&playlistId=LL&maxResults=40`
+    )
+      .then((data) => {
+        setLikedTracks(
+          (data.items ?? [])
+            .filter((item) => item.snippet.resourceId?.videoId)
+            .map((item) => {
+              const vid = item.snippet.resourceId!.videoId!;
+              return {
+                id: vid,
+                name: item.snippet.title,
+                artist: item.snippet.videoOwnerChannelTitle ?? "Unknown",
+                thumbnail:
+                  item.snippet.thumbnails?.medium?.url ??
+                  item.snippet.thumbnails?.default?.url ??
+                  `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
+                durationMs: 0,
+              };
+            })
+        );
+      })
+      .catch(() => null)
+      .finally(() => setLoadingLiked(false));
+  }, [ytFetch]);
 
   if (selectedPlaylist) {
     return (
@@ -193,133 +318,142 @@ function ConnectedView() {
       contentContainerStyle={{ paddingBottom: 160 }}
       showsVerticalScrollIndicator={false}
     >
-      {profile && (
+      {/* Profile card */}
+      {user && (
         <View style={[styles.profileCard, { backgroundColor: colors.card }]}>
-          <Image
-            source={{ uri: profile.picture }}
-            style={styles.profileAvatar}
-            contentFit="cover"
-          />
+          <Image source={{ uri: user.picture }} style={styles.avatar} contentFit="cover" />
           <View style={styles.profileInfo}>
-            <Text style={[styles.profileName, { color: colors.foreground }]}>{profile.name}</Text>
-            <Text style={[styles.profileEmail, { color: colors.mutedForeground }]}>{profile.email}</Text>
+            <Text style={[styles.profileName, { color: colors.foreground }]}>{user.name}</Text>
+            <Text style={[styles.profileEmail, { color: colors.mutedForeground }]}>{user.email}</Text>
           </View>
-          <View style={[styles.connectedBadge, { backgroundColor: colors.primary + "22" }]}>
-            <Feather name="check-circle" size={12} color={colors.primary} />
-            <Text style={[styles.connectedText, { color: colors.primary }]}>Connected</Text>
-          </View>
+          <Pressable onPress={() => signOut().catch(() => null)} hitSlop={8}>
+            <Feather name="log-out" size={18} color={colors.mutedForeground} />
+          </Pressable>
         </View>
       )}
 
-      <View style={styles.sectionToggle}>
-        {(["playlists", "liked"] as const).map((s) => (
+      {/* Tab switcher */}
+      <View style={styles.tabRow}>
+        {(["playlists", "liked"] as const).map((t) => (
           <Pressable
-            key={s}
+            key={t}
             style={[
-              styles.toggleBtn,
-              { backgroundColor: activeSection === s ? colors.primary : colors.card },
+              styles.tabBtn,
+              { backgroundColor: tab === t ? colors.primary : colors.card },
             ]}
-            onPress={() => setActiveSection(s)}
+            onPress={() => setTab(t)}
           >
             <Feather
-              name={s === "playlists" ? "list" : "thumbs-up"}
-              size={14}
-              color={activeSection === s ? "#fff" : colors.mutedForeground}
+              name={t === "playlists" ? "list" : "thumbs-up"}
+              size={13}
+              color={tab === t ? "#fff" : colors.mutedForeground}
             />
-            <Text style={[styles.toggleText, { color: activeSection === s ? "#fff" : colors.mutedForeground }]}>
-              {s === "playlists" ? "Your Playlists" : "Liked Videos"}
+            <Text style={[styles.tabText, { color: tab === t ? "#fff" : colors.mutedForeground }]}>
+              {t === "playlists" ? "Your Playlists" : "Liked Videos"}
             </Text>
           </Pressable>
         ))}
       </View>
 
-      {activeSection === "playlists" ? (
-        <View style={styles.section}>
-          {playlistsLoading ? (
-            <View style={styles.sectionLoader}>
-              <ActivityIndicator color={colors.primary} />
-            </View>
-          ) : playlists.length === 0 ? (
-            <View style={[styles.emptySection, { backgroundColor: colors.card }]}>
-              <Feather name="list" size={24} color={colors.mutedForeground} />
-              <Text style={[styles.emptySectionText, { color: colors.mutedForeground }]}>
-                No playlists found
-              </Text>
-            </View>
-          ) : (
-            playlists.map((pl) => (
-              <PlaylistCard
-                key={pl.id}
-                playlist={pl}
-                onPress={() => setSelectedPlaylist(pl)}
+      {/* Playlists tab */}
+      {tab === "playlists" && (
+        loadingPlaylists ? (
+          <View style={[styles.centered, { paddingTop: 40 }]}>
+            <ActivityIndicator color={colors.primary} />
+          </View>
+        ) : playlists.length === 0 ? (
+          <View style={[styles.emptySection, { backgroundColor: colors.card }]}>
+            <Feather name="list" size={28} color={colors.mutedForeground} />
+            <Text style={[styles.emptySectionText, { color: colors.mutedForeground }]}>
+              No playlists found
+            </Text>
+          </View>
+        ) : (
+          playlists.map((pl) => (
+            <TouchableOpacity
+              key={pl.id}
+              style={[styles.playlistRow, { backgroundColor: colors.card }]}
+              onPress={() => setSelectedPlaylist(pl)}
+              activeOpacity={0.75}
+            >
+              <Image
+                source={{ uri: pl.thumbnail }}
+                style={styles.plThumb}
+                contentFit="cover"
               />
-            ))
-          )}
-        </View>
-      ) : (
-        <View style={styles.section}>
-          <RecommendationsSection />
-        </View>
+              <View style={styles.plInfo}>
+                <Text style={[styles.plTitle, { color: colors.foreground }]} numberOfLines={2}>
+                  {pl.title}
+                </Text>
+                <View style={styles.plMeta}>
+                  <PrivacyBadge privacy={pl.privacy} />
+                  <Text style={[styles.plCount, { color: colors.mutedForeground }]}>
+                    {pl.itemCount} songs
+                  </Text>
+                </View>
+              </View>
+              <Feather name="chevron-right" size={17} color={colors.mutedForeground} />
+            </TouchableOpacity>
+          ))
+        )
+      )}
+
+      {/* Liked videos tab */}
+      {tab === "liked" && (
+        loadingLiked ? (
+          <View style={[styles.centered, { paddingTop: 40 }]}>
+            <ActivityIndicator color={colors.primary} />
+          </View>
+        ) : likedTracks.length === 0 ? (
+          <View style={[styles.emptySection, { backgroundColor: colors.card }]}>
+            <Feather name="thumbs-up" size={28} color={colors.mutedForeground} />
+            <Text style={[styles.emptySectionText, { color: colors.mutedForeground }]}>
+              No liked videos found
+            </Text>
+          </View>
+        ) : (
+          <>
+            {likedTracks.length > 0 && (
+              <Pressable
+                style={[styles.playAllRow, { backgroundColor: colors.primary }]}
+                onPress={() => play(likedTracks[0]!, likedTracks.slice(1)).catch(() => null)}
+              >
+                <Feather name="play" size={14} color="#fff" />
+                <Text style={styles.playAllRowText}>Play All Liked</Text>
+              </Pressable>
+            )}
+            {likedTracks.map((track, i) => (
+              <TrackItem
+                key={`${track.id}-${i}`}
+                track={track}
+                queue={likedTracks.slice(i + 1)}
+                showDownload
+              />
+            ))}
+          </>
+        )
       )}
     </ScrollView>
   );
 }
 
-function DisconnectedView() {
-  const colors = useColors();
-
-  return (
-    <View style={styles.disconnectedContainer}>
-      <View style={[styles.connectCard, { backgroundColor: colors.card }]}>
-        <View style={[styles.googleIcon, { backgroundColor: "#fff" }]}>
-          <Text style={styles.googleG}>G</Text>
-        </View>
-        <Text style={[styles.connectTitle, { color: colors.foreground }]}>
-          Connect your Google Account
-        </Text>
-        <Text style={[styles.connectSubtitle, { color: colors.mutedForeground }]}>
-          Access your private YouTube playlists and liked videos directly inside the app.
-        </Text>
-        <View style={styles.featureList}>
-          {[
-            { icon: "lock", label: "Private & unlisted playlists" },
-            { icon: "thumbs-up", label: "Your liked videos" },
-            { icon: "list", label: "All your YouTube playlists" },
-          ].map((f) => (
-            <View key={f.label} style={styles.featureRow}>
-              <Feather name={f.icon as any} size={16} color={colors.primary} />
-              <Text style={[styles.featureText, { color: colors.foreground }]}>{f.label}</Text>
-            </View>
-          ))}
-        </View>
-        <View style={[styles.pendingBadge, { backgroundColor: colors.primary + "18", borderColor: colors.primary + "44", borderWidth: 1 }]}>
-          <Feather name="clock" size={14} color={colors.primary} />
-          <Text style={[styles.pendingText, { color: colors.primary }]}>
-            Waiting for Google account authorization…
-          </Text>
-        </View>
-        <Text style={[styles.connectHint, { color: colors.mutedForeground }]}>
-          Use the Google account connection panel that appeared in the sidebar to authorize access.
-        </Text>
-      </View>
-    </View>
-  );
-}
-
+// ─── Main screen ───────────────────────────────────────────────────────────────
 export default function AccountScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
-
-  const { data: statusData, isLoading } = useAccountStatus({ query: {} });
-  const connected = statusData?.connected ?? false;
+  const { user, isLoading } = useGoogleAuth();
+  const hasClientId = Boolean(CLIENT_ID);
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={[styles.header, { paddingTop: topPad + 12 }]}>
-        <Text style={[styles.title, { color: colors.foreground }]}>Account</Text>
-        {!isLoading && (
-          <View style={[styles.statusDot, { backgroundColor: connected ? "#1DB954" : colors.mutedForeground }]} />
+        <Text style={[styles.headerTitle, { color: colors.foreground }]}>Account</Text>
+        {user && (
+          <View style={[styles.connectedPill, { backgroundColor: "#1DB95422" }]}>
+            <View style={[styles.connectedDot, { backgroundColor: "#1DB954" }]} />
+            <Text style={[styles.connectedLabel, { color: "#1DB954" }]}>Connected</Text>
+          </View>
         )}
       </View>
 
@@ -327,17 +461,21 @@ export default function AccountScreen() {
         <View style={styles.centered}>
           <ActivityIndicator color={colors.primary} size="large" />
         </View>
-      ) : connected ? (
+      ) : !hasClientId ? (
+        <SetupRequired />
+      ) : user ? (
         <ConnectedView />
       ) : (
-        <DisconnectedView />
+        <SignInView />
       )}
     </View>
   );
 }
 
+// ─── Styles ────────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  centered: { flex: 1, alignItems: "center", justifyContent: "center", padding: 20 },
   header: {
     paddingHorizontal: 16,
     paddingBottom: 12,
@@ -345,147 +483,120 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 10,
   },
-  title: {
+  headerTitle: {
     fontSize: 28,
     fontFamily: "Inter_700Bold",
     letterSpacing: -0.5,
     flex: 1,
   },
-  statusDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-  },
-  centered: {
-    flex: 1,
-    justifyContent: "center",
+  connectedPill: {
+    flexDirection: "row",
     alignItems: "center",
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    gap: 5,
   },
+  connectedDot: { width: 7, height: 7, borderRadius: 3.5 },
+  connectedLabel: { fontSize: 11, fontFamily: "Inter_600SemiBold" },
 
-  disconnectedContainer: {
-    flex: 1,
-    justifyContent: "center",
-    paddingHorizontal: 20,
-    paddingBottom: 80,
-  },
-  connectCard: {
+  // Setup required
+  setupCard: {
     borderRadius: 20,
-    padding: 28,
+    padding: 24,
     alignItems: "center",
     gap: 14,
+    maxWidth: 360,
+    width: "100%",
   },
-  googleIcon: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+  setupTitle: { fontSize: 18, fontFamily: "Inter_700Bold", textAlign: "center" },
+  setupDesc: {
+    fontSize: 13,
+    fontFamily: "Inter_400Regular",
+    textAlign: "center",
+    lineHeight: 20,
+  },
+  setupSteps: { width: "100%", borderRadius: 12, padding: 14, gap: 10 },
+  setupStep: { flexDirection: "row", alignItems: "center", gap: 10 },
+  stepNum: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stepNumText: { fontSize: 11, fontFamily: "Inter_700Bold", color: "#fff" },
+  stepText: { fontSize: 13, fontFamily: "Inter_400Regular", flex: 1 },
+
+  // Sign-in
+  signInCard: {
+    borderRadius: 24,
+    padding: 28,
+    alignItems: "center",
+    gap: 16,
+    maxWidth: 360,
+    width: "100%",
+  },
+  googleLogo: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: "#fff",
     alignItems: "center",
     justifyContent: "center",
     elevation: 4,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
+    shadowOpacity: 0.12,
     shadowRadius: 6,
   },
-  googleG: {
-    fontSize: 26,
-    fontFamily: "Inter_700Bold",
-    color: "#4285F4",
-  },
-  connectTitle: {
-    fontSize: 20,
-    fontFamily: "Inter_700Bold",
-    textAlign: "center",
-    letterSpacing: -0.3,
-  },
-  connectSubtitle: {
-    fontSize: 14,
-    fontFamily: "Inter_400Regular",
-    textAlign: "center",
-    lineHeight: 20,
-    marginTop: -4,
-  },
-  featureList: {
-    width: "100%",
-    gap: 10,
-    marginTop: 4,
-  },
-  featureRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  featureText: {
-    fontSize: 14,
-    fontFamily: "Inter_500Medium",
-  },
-  pendingBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderRadius: 10,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    gap: 8,
-    width: "100%",
-    marginTop: 4,
-  },
-  pendingText: {
+  googleG: { fontSize: 28, fontFamily: "Inter_700Bold", color: "#4285F4" },
+  signInTitle: { fontSize: 20, fontFamily: "Inter_700Bold", textAlign: "center", letterSpacing: -0.3 },
+  signInSubtitle: {
     fontSize: 13,
-    fontFamily: "Inter_500Medium",
-    flex: 1,
-  },
-  connectHint: {
-    fontSize: 12,
     fontFamily: "Inter_400Regular",
     textAlign: "center",
-    lineHeight: 18,
-    marginTop: -4,
+    lineHeight: 19,
+    marginTop: -6,
   },
+  featureList: { width: "100%", gap: 10 },
+  featureRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  featureText: { fontSize: 14, fontFamily: "Inter_500Medium" },
+  googleBtn: {
+    backgroundColor: "#fff",
+    borderRadius: 14,
+    paddingVertical: 14,
+    paddingHorizontal: 24,
+    width: "100%",
+    alignItems: "center",
+    marginTop: 4,
+    elevation: 3,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 6,
+  },
+  googleBtnText: { fontSize: 15, fontFamily: "Inter_600SemiBold", color: "#1a1a1a" },
+  privacyNote: { fontSize: 11, fontFamily: "Inter_400Regular", textAlign: "center", lineHeight: 16 },
 
+  // Profile
   profileCard: {
     marginHorizontal: 16,
     marginBottom: 16,
     borderRadius: 16,
-    padding: 16,
+    padding: 14,
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
   },
-  profileAvatar: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: "#282828",
-  },
+  avatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: "#282828" },
   profileInfo: { flex: 1 },
-  profileName: {
-    fontSize: 16,
-    fontFamily: "Inter_600SemiBold",
-    marginBottom: 2,
-  },
-  profileEmail: {
-    fontSize: 12,
-    fontFamily: "Inter_400Regular",
-  },
-  connectedBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    gap: 4,
-  },
-  connectedText: {
-    fontSize: 11,
-    fontFamily: "Inter_600SemiBold",
-  },
+  profileName: { fontSize: 15, fontFamily: "Inter_600SemiBold", marginBottom: 2 },
+  profileEmail: { fontSize: 12, fontFamily: "Inter_400Regular" },
 
-  sectionToggle: {
-    flexDirection: "row",
-    marginHorizontal: 16,
-    marginBottom: 16,
-    gap: 8,
-  },
-  toggleBtn: {
+  // Tabs
+  tabRow: { flexDirection: "row", marginHorizontal: 16, marginBottom: 14, gap: 8 },
+  tabBtn: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
@@ -494,17 +605,10 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     gap: 6,
   },
-  toggleText: {
-    fontSize: 13,
-    fontFamily: "Inter_600SemiBold",
-  },
+  tabText: { fontSize: 13, fontFamily: "Inter_600SemiBold" },
 
-  section: {
-    paddingHorizontal: 0,
-    gap: 0,
-  },
-
-  playlistCard: {
+  // Playlist list
+  playlistRow: {
     flexDirection: "row",
     alignItems: "center",
     marginHorizontal: 16,
@@ -513,28 +617,13 @@ const styles = StyleSheet.create({
     padding: 12,
     gap: 12,
   },
-  playlistThumb: {
-    width: 56,
-    height: 56,
-    borderRadius: 8,
-    backgroundColor: "#282828",
-  },
-  playlistInfo: { flex: 1 },
-  playlistTitle: {
-    fontSize: 14,
-    fontFamily: "Inter_600SemiBold",
-    marginBottom: 4,
-    lineHeight: 18,
-  },
-  playlistMeta: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  playlistCount: {
-    fontSize: 12,
-    fontFamily: "Inter_400Regular",
-  },
+  plThumb: { width: 56, height: 56, borderRadius: 8, backgroundColor: "#282828" },
+  plInfo: { flex: 1 },
+  plTitle: { fontSize: 14, fontFamily: "Inter_600SemiBold", marginBottom: 4, lineHeight: 18 },
+  plMeta: { flexDirection: "row", alignItems: "center", gap: 6 },
+  plCount: { fontSize: 12, fontFamily: "Inter_400Regular" },
+
+  // Privacy badge
   privacyBadge: {
     flexDirection: "row",
     alignItems: "center",
@@ -543,67 +632,51 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     gap: 3,
   },
-  privacyText: {
-    fontSize: 10,
-    fontFamily: "Inter_600SemiBold",
-  },
+  privacyText: { fontSize: 10, fontFamily: "Inter_600SemiBold" },
 
+  // Playlist detail header
   detailHeader: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    padding: 16,
     gap: 12,
   },
   backBtn: { padding: 4 },
   detailHeaderInfo: { flex: 1 },
-  detailTitle: {
-    fontSize: 16,
-    fontFamily: "Inter_700Bold",
-    marginBottom: 4,
-  },
-  detailMeta: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  detailCount: {
-    fontSize: 12,
-    fontFamily: "Inter_400Regular",
-  },
+  detailTitle: { fontSize: 16, fontFamily: "Inter_700Bold", marginBottom: 3 },
+  detailMeta: { flexDirection: "row", alignItems: "center", gap: 6 },
+  detailCount: { fontSize: 12, fontFamily: "Inter_400Regular" },
   playAllBtn: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 20,
-    gap: 6,
+    borderRadius: 18,
+    gap: 5,
   },
-  playAllText: {
-    fontSize: 13,
-    fontFamily: "Inter_600SemiBold",
-    color: "#fff",
-  },
+  playAllText: { fontSize: 12, fontFamily: "Inter_600SemiBold", color: "#fff" },
 
-  sectionLoader: {
-    paddingVertical: 24,
+  // Liked play all
+  playAllRow: {
+    flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
+    marginHorizontal: 16,
+    marginBottom: 12,
+    borderRadius: 12,
+    paddingVertical: 12,
+    gap: 8,
   },
+  playAllRowText: { fontSize: 14, fontFamily: "Inter_600SemiBold", color: "#fff" },
+
+  // Empty states
   emptySection: {
     marginHorizontal: 16,
     borderRadius: 12,
-    padding: 24,
+    padding: 28,
     alignItems: "center",
     gap: 10,
   },
-  emptySectionText: {
-    fontSize: 14,
-    fontFamily: "Inter_400Regular",
-    textAlign: "center",
-  },
-  emptyText: {
-    fontSize: 14,
-    fontFamily: "Inter_400Regular",
-    marginTop: 12,
-  },
+  emptySectionText: { fontSize: 14, fontFamily: "Inter_400Regular", textAlign: "center" },
+  emptyText: { fontSize: 14, fontFamily: "Inter_400Regular", marginTop: 12 },
 });

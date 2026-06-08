@@ -14,6 +14,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { setBaseUrl } from "@workspace/api-client-react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { GoogleAuthProvider } from "@/contexts/GoogleAuthContext";
 import { LibraryProvider } from "@/contexts/LibraryContext";
 import { PlayerProvider } from "@/contexts/PlayerContext";
 
@@ -71,11 +72,13 @@ export default function RootLayout() {
         <QueryClientProvider client={queryClient}>
           <GestureHandlerRootView style={{ flex: 1 }}>
             <KeyboardProvider>
-              <LibraryProvider>
-                <PlayerProvider>
-                  <RootLayoutNav />
-                </PlayerProvider>
-              </LibraryProvider>
+              <GoogleAuthProvider>
+                <LibraryProvider>
+                  <PlayerProvider>
+                    <RootLayoutNav />
+                  </PlayerProvider>
+                </LibraryProvider>
+              </GoogleAuthProvider>
             </KeyboardProvider>
           </GestureHandlerRootView>
         </QueryClientProvider>
