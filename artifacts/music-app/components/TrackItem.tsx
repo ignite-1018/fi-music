@@ -4,25 +4,25 @@ import { Image } from "expo-image";
 import React from "react";
 import {
   ActivityIndicator,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from "react-native";
-import type { SpotifyTrack } from "@workspace/api-client-react";
+import type { YTTrack } from "@workspace/api-client-react";
 import { useLibrary } from "@/contexts/LibraryContext";
 import { usePlayer } from "@/contexts/PlayerContext";
 import { useColors } from "@/hooks/useColors";
 
 interface TrackItemProps {
-  track: SpotifyTrack;
-  queue?: SpotifyTrack[];
+  track: YTTrack;
+  queue?: YTTrack[];
   showDownload?: boolean;
   onLongPress?: () => void;
 }
 
 function formatDuration(ms: number) {
+  if (!ms) return "";
   const s = Math.floor(ms / 1000);
   const m = Math.floor(s / 60);
   const sec = s % 60;
@@ -40,13 +40,6 @@ export function TrackItem({ track, queue = [], showDownload = false, onLongPress
   const progress = downloadProgress[track.id];
   const isDownloading = progress !== undefined;
 
-  const artUrl = track.album.images[0]?.url;
-  const artistName = track.artists.map((a) => a.name).join(", ");
-
-  const handlePress = () => {
-    play(track, queue).catch(() => null);
-  };
-
   const handleDownload = async () => {
     if (downloaded || isDownloading) return;
     await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -57,37 +50,49 @@ export function TrackItem({ track, queue = [], showDownload = false, onLongPress
     row: {
       flexDirection: "row",
       alignItems: "center",
-      paddingVertical: 10,
+      paddingVertical: 8,
       paddingHorizontal: 16,
       gap: 12,
+    },
+    artWrap: {
+      position: "relative",
     },
     art: {
       width: 52,
       height: 52,
-      borderRadius: 6,
+      borderRadius: 4,
       backgroundColor: colors.muted,
+    },
+    activeBar: {
+      position: "absolute",
+      bottom: 0,
+      left: 0,
+      right: 0,
+      height: 2,
+      backgroundColor: colors.primary,
+      borderRadius: 1,
     },
     info: {
       flex: 1,
       gap: 3,
     },
     title: {
-      fontSize: 15,
+      fontSize: 14,
       fontFamily: "Inter_500Medium",
       color: isActive ? colors.primary : colors.foreground,
     },
     sub: {
-      fontSize: 13,
+      fontSize: 12,
       color: colors.mutedForeground,
       fontFamily: "Inter_400Regular",
     },
     actions: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 12,
+      gap: 10,
     },
     dur: {
-      fontSize: 12,
+      fontSize: 11,
       color: colors.mutedForeground,
       fontFamily: "Inter_400Regular",
       minWidth: 32,
@@ -98,29 +103,29 @@ export function TrackItem({ track, queue = [], showDownload = false, onLongPress
   return (
     <Pressable
       style={({ pressed }) => [styles.row, { opacity: pressed ? 0.7 : 1 }]}
-      onPress={handlePress}
+      onPress={() => play(track, queue).catch(() => null)}
       onLongPress={onLongPress}
       android_ripple={{ color: colors.muted }}
     >
-      {isActive && isLoading ? (
-        <View style={[styles.art, { justifyContent: "center", alignItems: "center" }]}>
-          <ActivityIndicator color={colors.primary} size="small" />
-        </View>
-      ) : (
-        <Image source={{ uri: artUrl }} style={styles.art} contentFit="cover" />
-      )}
+      <View style={styles.artWrap}>
+        {isActive && isLoading ? (
+          <View style={[styles.art, { justifyContent: "center", alignItems: "center" }]}>
+            <ActivityIndicator color={colors.primary} size="small" />
+          </View>
+        ) : (
+          <Image source={{ uri: track.thumbnail }} style={styles.art} contentFit="cover" />
+        )}
+        {isActive && !isLoading && <View style={styles.activeBar} />}
+      </View>
       <View style={styles.info}>
         <Text style={styles.title} numberOfLines={1}>{track.name}</Text>
-        <Text style={styles.sub} numberOfLines={1}>{artistName}</Text>
+        <Text style={styles.sub} numberOfLines={1}>{track.artist}</Text>
       </View>
       <View style={styles.actions}>
-        <Pressable
-          onPress={() => toggleLike(track)}
-          hitSlop={8}
-        >
+        <Pressable onPress={() => toggleLike(track)} hitSlop={8}>
           <Feather
-            name={liked ? "heart" : "heart"}
-            size={18}
+            name="heart"
+            size={16}
             color={liked ? colors.primary : colors.mutedForeground}
           />
         </Pressable>
@@ -131,7 +136,7 @@ export function TrackItem({ track, queue = [], showDownload = false, onLongPress
             <Pressable onPress={handleDownload} hitSlop={8}>
               <Feather
                 name={downloaded ? "check-circle" : "download"}
-                size={18}
+                size={16}
                 color={downloaded ? colors.primary : colors.mutedForeground}
               />
             </Pressable>

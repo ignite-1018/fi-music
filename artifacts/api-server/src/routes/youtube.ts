@@ -3,50 +3,156 @@ import { createRequire } from "module";
 import ytdl from "@distube/ytdl-core";
 
 const require = createRequire(import.meta.url);
-
 const router = Router();
+
+function parseDuration(dur: string | null | undefined): number {
+  if (!dur) return 0;
+  const parts = dur.split(":").map(Number);
+  if (parts.length === 2) return ((parts[0] ?? 0) * 60 + (parts[1] ?? 0)) * 1000;
+  if (parts.length === 3) return ((parts[0] ?? 0) * 3600 + (parts[1] ?? 0) * 60 + (parts[2] ?? 0)) * 1000;
+  return 0;
+}
+
+function extractPlaylistId(url: string): string | null {
+  try {
+    const u = new URL(url);
+    return u.searchParams.get("list");
+  } catch {
+    return null;
+  }
+}
 
 interface YtsrVideo {
   type: string;
   id: string;
   title: string;
   duration: string | null;
+  author?: { name: string };
+  thumbnails?: Array<{ url: string }>;
+  bestThumbnail?: { url: string };
 }
 
 interface YtsrResult {
   items: YtsrVideo[];
 }
 
-async function searchYoutube(query: string): Promise<YtsrVideo | null> {
-  try {
-    const ytsr = require("ytsr") as (q: string, opts: { limit: number }) => Promise<YtsrResult>;
-    const results = await ytsr(query, { limit: 5 });
-    const videos = results.items.filter((item) => item.type === "video");
-    return videos[0] ?? null;
-  } catch {
-    return null;
-  }
+function mapYtsrVideo(v: YtsrVideo) {
+  const thumb =
+    v.bestThumbnail?.url ??
+    v.thumbnails?.[0]?.url ??
+    `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`;
+  return {
+    id: v.id,
+    name: v.title,
+    artist: v.author?.name ?? "Unknown",
+    thumbnail: thumb,
+    durationMs: parseDuration(v.duration),
+  };
 }
 
-function parseDuration(dur: string | null): number {
-  if (!dur) return 0;
-  const parts = dur.split(":").map(Number);
-  if (parts.length === 2) return (parts[0]! * 60 + parts[1]!) * 1000;
-  if (parts.length === 3) return (parts[0]! * 3600 + parts[1]! * 60 + parts[2]!) * 1000;
-  return 0;
-}
+router.get("/youtube/search", async (req, res) => {
+  try {
+    const q = req.query["q"] as string;
+    const limit = Math.min(parseInt((req.query["limit"] as string) || "20", 10), 50);
+    if (!q) return res.status(400).json({ error: "q is required" });
+
+    const ytsr = require("ytsr") as (
+      query: string,
+      opts: { limit: number }
+    ) => Promise<YtsrResult>;
+    const results = await ytsr(`${q} music`, { limit: limit + 5 });
+    const tracks = results.items
+      .filter((item) => item.type === "video")
+      .slice(0, limit)
+      .map(mapYtsrVideo);
+
+    return res.json({ tracks });
+  } catch (err) {
+    req.log.error({ err }, "YouTube search error");
+    return res.status(500).json({ error: "Search failed" });
+  }
+});
+
+router.get("/youtube/trending", async (req, res) => {
+  try {
+    const ytsr = require("ytsr") as (
+      query: string,
+      opts: { limit: number }
+    ) => Promise<YtsrResult>;
+    const results = await ytsr("top hits 2025 music", { limit: 30 });
+    const tracks = results.items
+      .filter((item) => item.type === "video")
+      .slice(0, 20)
+      .map(mapYtsrVideo);
+
+    return res.json({ tracks });
+  } catch (err) {
+    req.log.error({ err }, "YouTube trending error");
+    return res.status(500).json({ error: "Trending fetch failed" });
+  }
+});
+
+router.get("/youtube/playlist", async (req, res) => {
+  try {
+    const url = req.query["url"] as string;
+    if (!url) return res.status(400).json({ error: "url is required" });
+
+    const listId = extractPlaylistId(url);
+    if (!listId) {
+      return res.status(400).json({
+        error:
+          "No playlist ID found. Use a YouTube playlist URL containing ?list=...",
+      });
+    }
+
+    const ytpl = require("ytpl") as (
+      id: string,
+      opts: { limit: number }
+    ) => Promise<{
+      title: string;
+      items: Array<{
+        id: string;
+        title: string;
+        duration: string | null;
+        author?: { name: string };
+        thumbnails?: Array<{ url: string }>;
+        bestThumbnail?: { url: string };
+      }>;
+    }>;
+
+    const playlist = await ytpl(listId, { limit: 100 });
+
+    const tracks = playlist.items.map((item) => {
+      const thumb =
+        item.bestThumbnail?.url ??
+        item.thumbnails?.[0]?.url ??
+        `https://i.ytimg.com/vi/${item.id}/mqdefault.jpg`;
+      return {
+        id: item.id,
+        name: item.title,
+        artist: item.author?.name ?? "Unknown",
+        thumbnail: thumb,
+        durationMs: parseDuration(item.duration),
+      };
+    });
+
+    return res.json({ title: playlist.title, tracks });
+  } catch (err) {
+    req.log.error({ err }, "YouTube playlist error");
+    return res
+      .status(500)
+      .json({ error: "Failed to fetch playlist. Make sure it is public." });
+  }
+});
 
 router.get("/youtube/stream", async (req, res) => {
   try {
-    const query = req.query["query"] as string;
-    if (!query) return res.status(400).json({ error: "query is required" });
+    const videoId = req.query["videoId"] as string;
+    if (!videoId) return res.status(400).json({ error: "videoId is required" });
 
-    const video = await searchYoutube(query);
-    if (!video) return res.status(404).json({ error: "No video found" });
-
-    const videoUrl = `https://www.youtube.com/watch?v=${video.id}`;
-
+    const videoUrl = `https://www.youtube.com/watch?v=${videoId}`;
     const info = await ytdl.getInfo(videoUrl);
+
     const format = ytdl.chooseFormat(info.formats, {
       quality: "highestaudio",
       filter: "audioonly",
@@ -58,9 +164,9 @@ router.get("/youtube/stream", async (req, res) => {
 
     return res.json({
       streamUrl: format.url,
-      videoId: video.id,
-      title: video.title,
-      duration: parseDuration(video.duration),
+      videoId,
+      title: info.videoDetails.title,
+      durationMs: parseInt(info.videoDetails.lengthSeconds ?? "0", 10) * 1000,
     });
   } catch (err) {
     req.log.error({ err }, "YouTube stream error");

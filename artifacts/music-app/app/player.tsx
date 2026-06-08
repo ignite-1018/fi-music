@@ -40,19 +40,19 @@ export default function PlayerScreen() {
   if (!currentTrack) {
     return (
       <View style={[styles.container, { backgroundColor: colors.background, paddingTop: topPad }]}>
-        <Pressable onPress={() => router.back()} style={styles.backBtn}>
+        <Pressable onPress={() => router.back()} style={styles.iconBtn}>
           <Feather name="chevron-down" size={28} color={colors.mutedForeground} />
         </Pressable>
         <View style={styles.centered}>
-          <Text style={{ color: colors.mutedForeground }}>Nothing playing right now</Text>
+          <Feather name="music" size={48} color={colors.mutedForeground} />
+          <Text style={{ color: colors.mutedForeground, marginTop: 12, fontFamily: "Inter_400Regular" }}>
+            Nothing playing right now
+          </Text>
         </View>
       </View>
     );
   }
 
-  const artUrl = currentTrack.album.images[0]?.url;
-  const artistName = currentTrack.artists.map((a) => a.name).join(", ");
-  const albumName = currentTrack.album.name;
   const liked = isLiked(currentTrack.id);
   const downloaded = isDownloaded(currentTrack.id);
   const isDownloading = downloadProgress[currentTrack.id] !== undefined;
@@ -60,13 +60,12 @@ export default function PlayerScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <Image source={{ uri: artUrl }} style={StyleSheet.absoluteFill} contentFit="cover" blurRadius={60} />
+      <Image source={{ uri: currentTrack.thumbnail }} style={StyleSheet.absoluteFill} contentFit="cover" blurRadius={60} />
       <LinearGradient
-        colors={["rgba(0,0,0,0.5)", "rgba(15,15,15,0.9)", "#0f0f0f"]}
+        colors={["rgba(0,0,0,0.45)", "rgba(15,15,15,0.88)", "#0f0f0f"]}
         style={StyleSheet.absoluteFill}
         locations={[0, 0.5, 0.8]}
       />
-
       <View style={[styles.inner, { paddingTop: topPad + 8, paddingBottom: botPad + 16 }]}>
         <View style={styles.topBar}>
           <Pressable onPress={() => router.back()} hitSlop={12} style={styles.iconBtn}>
@@ -74,9 +73,6 @@ export default function PlayerScreen() {
           </Pressable>
           <View style={styles.topCenter}>
             <Text style={[styles.nowLabel, { color: colors.mutedForeground }]}>NOW PLAYING</Text>
-            <Text style={[styles.albumLabel, { color: colors.foreground }]} numberOfLines={1}>
-              {albumName}
-            </Text>
           </View>
           <Pressable hitSlop={12} style={styles.iconBtn}>
             <Feather name="more-vertical" size={24} color={colors.foreground} />
@@ -85,7 +81,7 @@ export default function PlayerScreen() {
 
         <View style={styles.artContainer}>
           <Image
-            source={{ uri: artUrl }}
+            source={{ uri: currentTrack.thumbnail }}
             style={[styles.art, { width: ART_SIZE, height: ART_SIZE }]}
             contentFit="cover"
           />
@@ -93,11 +89,11 @@ export default function PlayerScreen() {
 
         <View style={styles.trackRow}>
           <View style={styles.trackText}>
-            <Text style={[styles.trackName, { color: colors.foreground }]} numberOfLines={1}>
+            <Text style={[styles.trackName, { color: colors.foreground }]} numberOfLines={2}>
               {currentTrack.name}
             </Text>
             <Text style={[styles.artistName, { color: colors.mutedForeground }]} numberOfLines={1}>
-              {artistName}
+              {currentTrack.artist}
             </Text>
           </View>
           <Pressable onPress={() => toggleLike(currentTrack)} hitSlop={12}>
@@ -117,17 +113,17 @@ export default function PlayerScreen() {
               <View
                 style={[
                   styles.progressFill,
-                  { width: `${Math.min(100, progressPct * 100)}%`, backgroundColor: colors.primary },
+                  {
+                    width: `${Math.min(100, progressPct * 100)}%`,
+                    backgroundColor: colors.primary,
+                  },
                 ]}
               />
             </View>
             <View
               style={[
                 styles.progressThumb,
-                {
-                  left: `${Math.min(100, progressPct * 100)}%`,
-                  backgroundColor: "#fff",
-                },
+                { left: `${Math.min(98, progressPct * 100)}%`, backgroundColor: "#fff" },
               ]}
             />
           </Pressable>
@@ -145,11 +141,7 @@ export default function PlayerScreen() {
             style={[styles.playBtn, { backgroundColor: colors.primary }]}
             onPress={() => (isPlaying ? pause() : resume()).catch(() => null)}
           >
-            {isLoading ? (
-              <ActivitySpinner color="#fff" />
-            ) : (
-              <Feather name={isPlaying ? "pause" : "play"} size={30} color="#fff" />
-            )}
+            <Feather name={isPlaying ? "pause" : "play"} size={30} color="#fff" />
           </Pressable>
           <Pressable hitSlop={12} onPress={() => next().catch(() => null)}>
             <Feather name="skip-forward" size={30} color={colors.foreground} />
@@ -184,26 +176,11 @@ export default function PlayerScreen() {
   );
 }
 
-function ActivitySpinner({ color }: { color: string }) {
-  const anim = React.useRef(new (require("react-native").Animated).Value(0)).current;
-  React.useEffect(() => {
-    (require("react-native").Animated).loop(
-      (require("react-native").Animated).timing(anim, {
-        toValue: 1,
-        duration: 800,
-        useNativeDriver: false,
-      })
-    ).start();
-  }, []);
-  return <Feather name="loader" size={30} color={color} />;
-}
-
 const styles = StyleSheet.create({
   container: { flex: 1 },
   inner: {
     flex: 1,
     paddingHorizontal: 24,
-    gap: 0,
   },
   topBar: {
     flexDirection: "row",
@@ -217,13 +194,7 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_600SemiBold",
     letterSpacing: 2,
   },
-  albumLabel: {
-    fontSize: 13,
-    fontFamily: "Inter_500Medium",
-    marginTop: 2,
-  },
   iconBtn: { padding: 4 },
-  backBtn: { padding: 4, alignSelf: "flex-start" },
   artContainer: {
     alignItems: "center",
     marginBottom: 24,
@@ -246,13 +217,13 @@ const styles = StyleSheet.create({
   },
   trackText: { flex: 1 },
   trackName: {
-    fontSize: 22,
+    fontSize: 20,
     fontFamily: "Inter_700Bold",
-    letterSpacing: -0.5,
+    letterSpacing: -0.3,
     marginBottom: 4,
   },
   artistName: {
-    fontSize: 15,
+    fontSize: 14,
     fontFamily: "Inter_400Regular",
   },
   progressArea: { marginBottom: 24 },

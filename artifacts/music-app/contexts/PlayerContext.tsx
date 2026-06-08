@@ -8,37 +8,37 @@ import React, {
   useRef,
   useState,
 } from "react";
-import type { SpotifyTrack } from "@workspace/api-client-react";
+import type { YTTrack } from "@workspace/api-client-react";
 
 interface PlayerContextType {
-  currentTrack: SpotifyTrack | null;
-  queue: SpotifyTrack[];
+  currentTrack: YTTrack | null;
+  queue: YTTrack[];
   isPlaying: boolean;
   isLoading: boolean;
   position: number;
   duration: number;
-  play: (track: SpotifyTrack, queue?: SpotifyTrack[]) => Promise<void>;
+  play: (track: YTTrack, queue?: YTTrack[]) => Promise<void>;
   pause: () => Promise<void>;
   resume: () => Promise<void>;
   next: () => Promise<void>;
   prev: () => Promise<void>;
   seekTo: (ms: number) => Promise<void>;
-  addToQueue: (track: SpotifyTrack) => void;
-  playFromUri: (track: SpotifyTrack, uri: string) => Promise<void>;
+  addToQueue: (track: YTTrack) => void;
+  playFromUri: (track: YTTrack, uri: string) => Promise<void>;
 }
 
 const PlayerContext = createContext<PlayerContextType | null>(null);
 
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
-  const [currentTrack, setCurrentTrack] = useState<SpotifyTrack | null>(null);
-  const [queue, setQueue] = useState<SpotifyTrack[]>([]);
+  const [currentTrack, setCurrentTrack] = useState<YTTrack | null>(null);
+  const [queue, setQueue] = useState<YTTrack[]>([]);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(0);
   const soundRef = useRef<Audio.Sound | null>(null);
-  const queueRef = useRef<SpotifyTrack[]>([]);
-  const currentTrackRef = useRef<SpotifyTrack | null>(null);
+  const queueRef = useRef<YTTrack[]>([]);
+  const currentTrackRef = useRef<YTTrack | null>(null);
 
   useEffect(() => {
     Audio.setAudioModeAsync({
@@ -57,8 +57,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const playTrackRef = useRef<(track: YTTrack) => Promise<void>>(async () => {});
+
   const loadAndPlay = useCallback(
-    async (uri: string, track: SpotifyTrack) => {
+    async (uri: string, track: YTTrack) => {
       await unloadSound();
       setIsLoading(true);
       setCurrentTrack(track);
@@ -80,7 +82,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
               const next = nextQ.shift()!;
               queueRef.current = nextQ;
               setQueue([...nextQ]);
-              playTrack(next).catch(() => null);
+              playTrackRef.current(next).catch(() => null);
             } else {
               setIsPlaying(false);
             }
@@ -94,31 +96,30 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     [unloadSound]
   );
 
-  const getStreamUrl = useCallback(
-    async (track: SpotifyTrack): Promise<string> => {
-      const artist = track.artists[0]?.name ?? "";
-      const q = encodeURIComponent(`${track.name} ${artist} official audio`);
-      const domain = process.env["EXPO_PUBLIC_DOMAIN"];
-      const base = domain ? `https://${domain}` : "";
-      const res = await fetch(`${base}/api/youtube/stream?query=${q}`);
-      if (!res.ok) throw new Error("Stream fetch failed");
-      const data = (await res.json()) as { streamUrl: string };
-      return data.streamUrl;
-    },
-    []
-  );
+  const getStreamUrl = useCallback(async (track: YTTrack): Promise<string> => {
+    const domain = process.env["EXPO_PUBLIC_DOMAIN"];
+    const base = domain ? `https://${domain}` : "";
+    const res = await fetch(`${base}/api/youtube/stream?videoId=${encodeURIComponent(track.id)}`);
+    if (!res.ok) throw new Error("Stream fetch failed");
+    const data = (await res.json()) as { streamUrl: string };
+    return data.streamUrl;
+  }, []);
 
   const playTrack = useCallback(
-    async (track: SpotifyTrack) => {
+    async (track: YTTrack) => {
       const uri = await getStreamUrl(track);
       await loadAndPlay(uri, track);
     },
     [getStreamUrl, loadAndPlay]
   );
 
+  useEffect(() => {
+    playTrackRef.current = playTrack;
+  }, [playTrack]);
+
   const play = useCallback(
-    async (track: SpotifyTrack, newQueue: SpotifyTrack[] = []) => {
-      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    async (track: YTTrack, newQueue: YTTrack[] = []) => {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => null);
       queueRef.current = newQueue;
       setQueue(newQueue);
       await playTrack(track);
@@ -127,8 +128,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   );
 
   const playFromUri = useCallback(
-    async (track: SpotifyTrack, uri: string) => {
-      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    async (track: YTTrack, uri: string) => {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => null);
       await loadAndPlay(uri, track);
     },
     [loadAndPlay]
@@ -147,10 +148,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const next = useCallback(async () => {
     const nextQ = [...queueRef.current];
     if (nextQ.length === 0) return;
-    const next = nextQ.shift()!;
+    const nextTrack = nextQ.shift()!;
     queueRef.current = nextQ;
     setQueue([...nextQ]);
-    await playTrack(next);
+    await playTrack(nextTrack);
   }, [playTrack]);
 
   const prev = useCallback(async () => {
@@ -163,7 +164,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     await soundRef.current?.setPositionAsync(ms);
   }, []);
 
-  const addToQueue = useCallback((track: SpotifyTrack) => {
+  const addToQueue = useCallback((track: YTTrack) => {
     queueRef.current = [...queueRef.current, track];
     setQueue([...queueRef.current]);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => null);

@@ -10,14 +10,12 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { TrackItem } from "@/components/TrackItem";
 import { useLibrary } from "@/contexts/LibraryContext";
-import { usePlayer } from "@/contexts/PlayerContext";
 import { useColors } from "@/hooks/useColors";
 
 export default function LibraryScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { likedTracks } = useLibrary();
-  const { play } = usePlayer();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
 
   return (
@@ -51,7 +49,6 @@ export default function LibraryScreen() {
             />
           )}
           contentContainerStyle={{ paddingBottom: 160 }}
-          scrollEnabled={likedTracks.length > 0}
           showsVerticalScrollIndicator={false}
         />
       )}

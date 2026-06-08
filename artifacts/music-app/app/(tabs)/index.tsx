@@ -2,10 +2,9 @@ import { Feather } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
-import React, { useRef, useState } from "react";
+import React, { useState } from "react";
 import {
   ActivityIndicator,
-  Animated,
   Dimensions,
   FlatList,
   Platform,
@@ -18,52 +17,65 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
-  useSpotifyFeatured,
-  useSpotifySearch,
+  useYoutubeTrending,
+  useYoutubeSearch,
+  useYoutubePlaylist,
 } from "@workspace/api-client-react";
-import type { SpotifyAlbum, SpotifyTrack } from "@workspace/api-client-react";
+import type { YTTrack } from "@workspace/api-client-react";
 import { TrackItem } from "@/components/TrackItem";
 import { useColors } from "@/hooks/useColors";
 import { usePlayer } from "@/contexts/PlayerContext";
 
 const { width } = Dimensions.get("window");
-const CHIPS = ["All", "Music", "New Releases", "Trending"];
 
-function FeaturedBanner({ tracks }: { tracks: SpotifyTrack[] }) {
+function isYouTubePlaylistUrl(text: string): boolean {
+  try {
+    const u = new URL(text);
+    return (
+      (u.hostname.includes("youtube.com") || u.hostname.includes("youtu.be")) &&
+      u.searchParams.has("list")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function FeaturedBanner({ track, queue }: { track: YTTrack; queue: YTTrack[] }) {
   const colors = useColors();
   const { play } = usePlayer();
   const router = useRouter();
-  const featured = tracks[0];
-  if (!featured) return null;
-  const artUrl = featured.album.images[0]?.url;
-  const artistName = featured.artists[0]?.name ?? "";
 
   return (
     <Pressable
-      style={styles.bannerWrap}
-      onPress={() => {
-        play(featured, tracks.slice(1)).then(() => router.push("/player")).catch(() => null);
-      }}
+      style={styles.banner}
+      onPress={() =>
+        play(track, queue)
+          .then(() => router.push("/player"))
+          .catch(() => null)
+      }
     >
-      <Image source={{ uri: artUrl }} style={styles.bannerArt} contentFit="cover" />
+      <Image source={{ uri: track.thumbnail }} style={StyleSheet.absoluteFill} contentFit="cover" />
       <LinearGradient
-        colors={["transparent", "rgba(0,0,0,0.4)", "rgba(15,15,15,0.95)"]}
+        colors={["transparent", "rgba(0,0,0,0.35)", "rgba(15,15,15,0.95)"]}
         style={StyleSheet.absoluteFill}
       />
       <View style={styles.bannerInfo}>
-        <Text style={styles.bannerArtist}>{artistName.toUpperCase()}</Text>
-        <Text style={styles.bannerTitle} numberOfLines={2}>{featured.name}</Text>
-        <View style={styles.bannerActions}>
+        <Text style={styles.bannerChannel}>{track.artist.toUpperCase()}</Text>
+        <Text style={styles.bannerTitle} numberOfLines={2}>{track.name}</Text>
+        <View style={styles.bannerBtns}>
           <Pressable
-            style={[styles.bannerPlayBtn, { backgroundColor: colors.primary }]}
-            onPress={() => play(featured, tracks.slice(1)).catch(() => null)}
+            style={[styles.bannerBtn, { backgroundColor: colors.primary }]}
+            onPress={() => play(track, queue).catch(() => null)}
           >
-            <Feather name="play" size={18} color="#fff" />
-            <Text style={styles.bannerPlayText}>Play</Text>
+            <Feather name="play" size={16} color="#fff" />
+            <Text style={styles.bannerBtnText}>Play</Text>
           </Pressable>
-          <Pressable style={[styles.bannerPlayBtn, { backgroundColor: "rgba(255,255,255,0.15)" }]}>
-            <Feather name="radio" size={18} color="#fff" />
-            <Text style={styles.bannerPlayText}>Radio</Text>
+          <Pressable
+            style={[styles.bannerBtn, { backgroundColor: "rgba(255,255,255,0.15)" }]}
+            onPress={() => play(track, queue).catch(() => null)}
+          >
+            <Feather name="list" size={16} color="#fff" />
+            <Text style={styles.bannerBtnText}>Queue All</Text>
           </Pressable>
         </View>
       </View>
@@ -71,74 +83,67 @@ function FeaturedBanner({ tracks }: { tracks: SpotifyTrack[] }) {
   );
 }
 
-function QuickPicksGrid({ tracks }: { tracks: SpotifyTrack[] }) {
+function PlaylistCard({ playlistUrl }: { playlistUrl: string }) {
   const colors = useColors();
   const { play } = usePlayer();
-  const items = tracks.slice(1, 9);
-  if (items.length === 0) return null;
-
-  return (
-    <View style={styles.section}>
-      <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Quick picks</Text>
-      <View style={styles.quickGrid}>
-        {items.map((track, i) => {
-          const artUrl = track.album.images[0]?.url;
-          const artist = track.artists[0]?.name ?? "";
-          const isLeft = i % 2 === 0;
-          return (
-            <Pressable
-              key={track.id}
-              style={({ pressed }) => [
-                styles.quickItem,
-                { backgroundColor: colors.card, opacity: pressed ? 0.7 : 1 },
-              ]}
-              onPress={() => play(track, tracks).catch(() => null)}
-            >
-              <Image source={{ uri: artUrl }} style={styles.quickArt} contentFit="cover" />
-              <View style={styles.quickInfo}>
-                <Text style={[styles.quickTitle, { color: colors.foreground }]} numberOfLines={1}>
-                  {track.name}
-                </Text>
-                <Text style={[styles.quickArtist, { color: colors.mutedForeground }]} numberOfLines={1}>
-                  {artist}
-                </Text>
-              </View>
-            </Pressable>
-          );
-        })}
-      </View>
-    </View>
+  const { data, isLoading, error } = useYoutubePlaylist(
+    { url: playlistUrl },
+    { query: { enabled: isYouTubePlaylistUrl(playlistUrl) } }
   );
-}
 
-function AlbumRow({ albums }: { albums: SpotifyAlbum[] }) {
-  const colors = useColors();
-  if (albums.length === 0) return null;
+  if (isLoading) {
+    return (
+      <View style={[styles.plCard, { backgroundColor: colors.card }]}>
+        <ActivityIndicator color={colors.primary} />
+        <Text style={[styles.plLoading, { color: colors.mutedForeground }]}>
+          Loading playlist...
+        </Text>
+      </View>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <View style={[styles.plCard, { backgroundColor: colors.card }]}>
+        <Feather name="alert-circle" size={24} color={colors.primary} />
+        <Text style={[styles.plError, { color: colors.mutedForeground }]}>
+          Could not load playlist. Make sure it's a public YouTube playlist URL.
+        </Text>
+      </View>
+    );
+  }
+
+  const tracks = data.tracks ?? [];
 
   return (
-    <View style={styles.section}>
-      <Text style={[styles.sectionTitle, { color: colors.foreground }]}>New Releases</Text>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.albumScroll}
-      >
-        {albums.map((album) => {
-          const artUrl = album.images[0]?.url;
-          const artist = album.artists[0]?.name ?? "";
-          return (
-            <Pressable key={album.id} style={({ pressed }) => [{ opacity: pressed ? 0.7 : 1 }]}>
-              <Image source={{ uri: artUrl }} style={styles.albumArt} contentFit="cover" />
-              <Text style={[styles.albumName, { color: colors.foreground }]} numberOfLines={1}>
-                {album.name}
-              </Text>
-              <Text style={[styles.albumArtist, { color: colors.mutedForeground }]} numberOfLines={1}>
-                {artist}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+    <View style={{ marginBottom: 8 }}>
+      <View style={styles.plHeader}>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
+            {data.title}
+          </Text>
+          <Text style={[styles.plCount, { color: colors.mutedForeground }]}>
+            {tracks.length} tracks
+          </Text>
+        </View>
+        {tracks.length > 0 && (
+          <Pressable
+            style={[styles.playAllBtn, { backgroundColor: colors.primary }]}
+            onPress={() => play(tracks[0]!, tracks.slice(1)).catch(() => null)}
+          >
+            <Feather name="play" size={14} color="#fff" />
+            <Text style={styles.playAllText}>Play All</Text>
+          </Pressable>
+        )}
+      </View>
+      {tracks.map((track, i) => (
+        <TrackItem
+          key={track.id}
+          track={track}
+          queue={tracks.slice(i + 1)}
+          showDownload
+        />
+      ))}
     </View>
   );
 }
@@ -148,18 +153,31 @@ export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
-  const [activeChip, setActiveChip] = useState(0);
+  const [playlistInput, setPlaylistInput] = useState("");
+  const [submittedUrl, setSubmittedUrl] = useState("");
   const topPad = Platform.OS === "web" ? 67 : insets.top;
 
-  const { data: featured, isLoading: featuredLoading } = useSpotifyFeatured({ query: {} });
+  const { data: trending, isLoading: trendingLoading } = useYoutubeTrending({ query: {} });
 
   const debouncedQ = query.length >= 2 ? query : "";
-  const { data: searchResults, isLoading: searchLoading } = useSpotifySearch(
-    { q: debouncedQ || "a", type: "track", limit: 30 },
+  const { data: searchResults, isLoading: searchLoading } = useYoutubeSearch(
+    { q: debouncedQ || "music", limit: 30 },
     { query: { enabled: debouncedQ.length >= 2 } }
   );
 
-  const showSearch = searching && query.length >= 2;
+  const showSearch = searching && debouncedQ.length >= 2;
+  const showPlaylist = submittedUrl.length > 0;
+  const trendingTracks = trending?.tracks ?? [];
+
+  function handlePlaylistSubmit() {
+    const trimmed = playlistInput.trim();
+    if (!trimmed) return;
+    if (!isYouTubePlaylistUrl(trimmed)) {
+      setSubmittedUrl("__invalid__");
+    } else {
+      setSubmittedUrl(trimmed);
+    }
+  }
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -175,9 +193,6 @@ export default function HomeScreen() {
             <Pressable hitSlop={10}>
               <Feather name="bell" size={22} color={colors.mutedForeground} />
             </Pressable>
-            <Pressable hitSlop={10}>
-              <Feather name="user" size={22} color={colors.mutedForeground} />
-            </Pressable>
           </View>
         </View>
 
@@ -190,7 +205,7 @@ export default function HomeScreen() {
             <TextInput
               autoFocus
               style={[styles.searchInput, { color: colors.foreground }]}
-              placeholder="Search songs, artists..."
+              placeholder="Search YouTube music..."
               placeholderTextColor={colors.mutedForeground}
               value={query}
               onChangeText={setQuery}
@@ -200,8 +215,8 @@ export default function HomeScreen() {
               autoCorrect={false}
             />
           ) : (
-            <Text style={[styles.searchPlaceholder, { color: colors.mutedForeground }]}>
-              Search songs, artists...
+            <Text style={[styles.searchInput, { color: colors.mutedForeground }]}>
+              Search YouTube music...
             </Text>
           )}
           {query.length > 0 && (
@@ -210,92 +225,116 @@ export default function HomeScreen() {
             </Pressable>
           )}
         </Pressable>
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chips}
-        >
-          {CHIPS.map((chip, i) => (
-            <Pressable
-              key={chip}
-              style={[
-                styles.chip,
-                {
-                  backgroundColor: i === activeChip ? colors.primary : colors.chip,
-                },
-              ]}
-              onPress={() => setActiveChip(i)}
-            >
-              <Text
-                style={[
-                  styles.chipText,
-                  { color: i === activeChip ? "#fff" : colors.mutedForeground },
-                ]}
-              >
-                {chip}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
       </View>
 
       {showSearch ? (
-        <View style={{ flex: 1 }}>
-          {searchLoading ? (
-            <View style={styles.centered}>
-              <ActivityIndicator color={colors.primary} size="large" />
-            </View>
-          ) : (searchResults?.tracks?.length ?? 0) === 0 ? (
-            <View style={styles.centered}>
-              <Feather name="music" size={40} color={colors.mutedForeground} />
-              <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>No results found</Text>
-            </View>
-          ) : (
-            <FlatList
-              data={searchResults?.tracks ?? []}
-              keyExtractor={(t) => t.id}
-              renderItem={({ item, index }) => (
-                <TrackItem
-                  track={item}
-                  queue={searchResults?.tracks?.slice(index + 1) ?? []}
-                  showDownload
-                />
-              )}
-              contentContainerStyle={{ paddingBottom: 160 }}
-              keyboardShouldPersistTaps="handled"
-              scrollEnabled={!!(searchResults?.tracks?.length ?? 0 > 0)}
-            />
-          )}
-        </View>
-      ) : featuredLoading ? (
-        <View style={[styles.centered, { flex: 1 }]}>
-          <ActivityIndicator color={colors.primary} size="large" />
-        </View>
+        searchLoading ? (
+          <View style={styles.centered}>
+            <ActivityIndicator color={colors.primary} size="large" />
+          </View>
+        ) : (
+          <FlatList
+            data={searchResults?.tracks ?? []}
+            keyExtractor={(t) => t.id}
+            renderItem={({ item, index }) => (
+              <TrackItem
+                track={item}
+                queue={searchResults?.tracks?.slice(index + 1) ?? []}
+                showDownload
+              />
+            )}
+            contentContainerStyle={{ paddingBottom: 160 }}
+            keyboardShouldPersistTaps="handled"
+            ListEmptyComponent={
+              <View style={styles.centered}>
+                <Feather name="music" size={36} color={colors.mutedForeground} />
+                <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>No results</Text>
+              </View>
+            }
+          />
+        )
       ) : (
         <ScrollView
           style={{ flex: 1 }}
           contentContainerStyle={{ paddingBottom: 160 }}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
         >
-          <FeaturedBanner tracks={featured?.featuredTracks ?? []} />
-          <QuickPicksGrid tracks={featured?.featuredTracks ?? []} />
-          <AlbumRow albums={featured?.newReleases ?? []} />
-
-          {(featured?.featuredTracks?.length ?? 0) > 9 && (
-            <View style={styles.section}>
-              <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
-                Recommended
+          <View style={[styles.playlistSection, { backgroundColor: colors.card }]}>
+            <View style={styles.plInputHeader}>
+              <Feather name="youtube" size={20} color={colors.primary} />
+              <Text style={[styles.plInputLabel, { color: colors.foreground }]}>
+                Play a YouTube Playlist
               </Text>
-              {(featured?.featuredTracks ?? []).slice(9).map((track, i, arr) => (
-                <TrackItem
-                  key={track.id}
-                  track={track}
-                  queue={arr.slice(i + 1)}
-                  showDownload
-                />
-              ))}
             </View>
+            <Text style={[styles.plInputHint, { color: colors.mutedForeground }]}>
+              Paste any YouTube playlist or mix link below
+            </Text>
+            <View style={[styles.plInputRow, { backgroundColor: colors.background }]}>
+              <TextInput
+                style={[styles.plInput, { color: colors.foreground }]}
+                placeholder="https://youtube.com/playlist?list=..."
+                placeholderTextColor={colors.mutedForeground}
+                value={playlistInput}
+                onChangeText={(t) => {
+                  setPlaylistInput(t);
+                  if (submittedUrl) setSubmittedUrl("");
+                }}
+                returnKeyType="go"
+                onSubmitEditing={handlePlaylistSubmit}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              {playlistInput.length > 0 && (
+                <Pressable
+                  style={[styles.plGoBtn, { backgroundColor: colors.primary }]}
+                  onPress={handlePlaylistSubmit}
+                >
+                  <Feather name="arrow-right" size={18} color="#fff" />
+                </Pressable>
+              )}
+            </View>
+            {submittedUrl === "__invalid__" && (
+              <Text style={[styles.plErrorMsg, { color: colors.primary }]}>
+                ⚠️ Please paste a valid YouTube playlist URL (must contain ?list=...)
+              </Text>
+            )}
+          </View>
+
+          {showPlaylist && submittedUrl !== "__invalid__" && (
+            <PlaylistCard playlistUrl={submittedUrl} />
+          )}
+
+          {!showPlaylist && (
+            <>
+              {trendingLoading ? (
+                <View style={[styles.centered, { marginTop: 40 }]}>
+                  <ActivityIndicator color={colors.primary} size="large" />
+                </View>
+              ) : (
+                <>
+                  {trendingTracks.length > 0 && (
+                    <FeaturedBanner
+                      track={trendingTracks[0]!}
+                      queue={trendingTracks.slice(1)}
+                    />
+                  )}
+                  <View style={styles.section}>
+                    <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
+                      Trending Music
+                    </Text>
+                    {trendingTracks.slice(1).map((track, i) => (
+                      <TrackItem
+                        key={track.id}
+                        track={track}
+                        queue={trendingTracks.slice(i + 2)}
+                        showDownload
+                      />
+                    ))}
+                  </View>
+                </>
+              )}
+            </>
           )}
         </ScrollView>
       )}
@@ -303,13 +342,11 @@ export default function HomeScreen() {
   );
 }
 
-const BANNER_H = width * 0.85;
-
 const styles = StyleSheet.create({
   container: { flex: 1 },
   header: {
     paddingHorizontal: 16,
-    paddingBottom: 8,
+    paddingBottom: 10,
     gap: 10,
   },
   headerTop: {
@@ -340,140 +377,152 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontFamily: "Inter_400Regular",
   },
-  searchPlaceholder: {
-    flex: 1,
-    fontSize: 14,
-    fontFamily: "Inter_400Regular",
-  },
-  chips: {
-    gap: 8,
-    paddingBottom: 4,
-  },
-  chip: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 20,
-  },
-  chipText: {
-    fontSize: 13,
-    fontFamily: "Inter_500Medium",
-  },
-  bannerWrap: {
-    height: BANNER_H,
-    marginHorizontal: 0,
-    overflow: "hidden",
+  banner: {
+    height: width * 0.72,
     position: "relative",
-  },
-  bannerArt: {
-    ...StyleSheet.absoluteFillObject,
+    overflow: "hidden",
   },
   bannerInfo: {
     position: "absolute",
     bottom: 0,
     left: 0,
     right: 0,
-    padding: 20,
+    padding: 18,
     gap: 6,
   },
-  bannerArtist: {
-    fontSize: 11,
+  bannerChannel: {
+    fontSize: 10,
     fontFamily: "Inter_600SemiBold",
-    color: "rgba(255,255,255,0.7)",
+    color: "rgba(255,255,255,0.65)",
     letterSpacing: 1.5,
   },
   bannerTitle: {
-    fontSize: 26,
+    fontSize: 22,
     fontFamily: "Inter_700Bold",
     color: "#fff",
-    letterSpacing: -0.5,
+    letterSpacing: -0.3,
   },
-  bannerActions: {
+  bannerBtns: {
     flexDirection: "row",
     gap: 10,
     marginTop: 8,
   },
-  bannerPlayBtn: {
+  bannerBtn: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 20,
-    paddingVertical: 10,
+    paddingHorizontal: 18,
+    paddingVertical: 9,
     borderRadius: 24,
-    gap: 8,
+    gap: 7,
   },
-  bannerPlayText: {
+  bannerBtnText: {
     color: "#fff",
-    fontSize: 14,
+    fontSize: 13,
     fontFamily: "Inter_600SemiBold",
   },
-  section: {
-    marginTop: 28,
+  playlistSection: {
+    margin: 12,
+    borderRadius: 12,
+    padding: 16,
+    gap: 10,
   },
+  plInputHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  plInputLabel: {
+    fontSize: 16,
+    fontFamily: "Inter_600SemiBold",
+  },
+  plInputHint: {
+    fontSize: 13,
+    fontFamily: "Inter_400Regular",
+    marginTop: -4,
+  },
+  plInputRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 2,
+    gap: 8,
+  },
+  plInput: {
+    flex: 1,
+    fontSize: 13,
+    fontFamily: "Inter_400Regular",
+    paddingVertical: 10,
+  },
+  plGoBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  plErrorMsg: {
+    fontSize: 12,
+    fontFamily: "Inter_400Regular",
+  },
+  plCard: {
+    margin: 12,
+    borderRadius: 12,
+    padding: 20,
+    alignItems: "center",
+    gap: 10,
+  },
+  plLoading: {
+    fontSize: 14,
+    fontFamily: "Inter_400Regular",
+  },
+  plError: {
+    fontSize: 13,
+    fontFamily: "Inter_400Regular",
+    textAlign: "center",
+  },
+  plHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 8,
+    gap: 12,
+  },
+  plCount: {
+    fontSize: 12,
+    fontFamily: "Inter_400Regular",
+    marginTop: 2,
+  },
+  playAllBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    gap: 6,
+  },
+  playAllText: {
+    fontSize: 13,
+    fontFamily: "Inter_600SemiBold",
+    color: "#fff",
+  },
+  section: { marginTop: 20 },
   sectionTitle: {
     fontSize: 18,
     fontFamily: "Inter_700Bold",
-    marginBottom: 14,
-    paddingHorizontal: 16,
-  },
-  quickGrid: {
-    paddingHorizontal: 12,
-    gap: 4,
-  },
-  quickItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderRadius: 6,
-    overflow: "hidden",
-    marginBottom: 4,
-    gap: 0,
-  },
-  quickArt: {
-    width: 56,
-    height: 56,
-    backgroundColor: "#282828",
-  },
-  quickInfo: {
-    flex: 1,
-    paddingHorizontal: 12,
-    gap: 3,
-  },
-  quickTitle: {
-    fontSize: 14,
-    fontFamily: "Inter_500Medium",
-  },
-  quickArtist: {
-    fontSize: 12,
-    fontFamily: "Inter_400Regular",
-  },
-  albumScroll: {
-    paddingHorizontal: 16,
-    gap: 14,
-  },
-  albumArt: {
-    width: 130,
-    height: 130,
-    borderRadius: 4,
-    backgroundColor: "#282828",
     marginBottom: 8,
-  },
-  albumName: {
-    fontSize: 13,
-    fontFamily: "Inter_500Medium",
-    maxWidth: 130,
-  },
-  albumArtist: {
-    fontSize: 12,
-    fontFamily: "Inter_400Regular",
-    maxWidth: 130,
-    marginTop: 2,
+    paddingHorizontal: 16,
   },
   centered: {
+    flex: 1,
     justifyContent: "center",
     alignItems: "center",
+    paddingTop: 60,
     gap: 12,
-    paddingTop: 80,
   },
   emptyText: {
-    fontSize: 16,
+    fontSize: 15,
     fontFamily: "Inter_400Regular",
   },
 });

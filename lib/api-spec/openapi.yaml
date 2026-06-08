@@ -2,16 +2,14 @@ openapi: 3.1.0
 info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
-  version: 0.1.0
-  description: API specification
+  version: 0.2.0
+  description: FI MUSIC API specification
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
-  - name: spotify
-    description: Spotify metadata operations
   - name: youtube
     description: YouTube audio operations
 paths:
@@ -28,23 +26,17 @@ paths:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
 
-  /spotify/search:
+  /youtube/search:
     get:
-      operationId: spotifySearch
-      tags: [spotify]
-      summary: Search Spotify for tracks, artists, albums
+      operationId: youtubeSearch
+      tags: [youtube]
+      summary: Search YouTube for music videos
       parameters:
         - name: q
           in: query
           required: true
           schema:
             type: string
-        - name: type
-          in: query
-          required: false
-          schema:
-            type: string
-            default: track
         - name: limit
           in: query
           required: false
@@ -57,47 +49,53 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/SpotifySearchResult"
+                $ref: "#/components/schemas/YTSearchResult"
 
-  /spotify/featured:
+  /youtube/trending:
     get:
-      operationId: spotifyFeatured
-      tags: [spotify]
-      summary: Get featured new releases
+      operationId: youtubeTrending
+      tags: [youtube]
+      summary: Get trending music
       responses:
         "200":
-          description: Featured albums and tracks
+          description: Trending tracks
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/SpotifyFeaturedResult"
+                $ref: "#/components/schemas/YTSearchResult"
 
-  /spotify/track/{id}:
+  /youtube/playlist:
     get:
-      operationId: spotifyGetTrack
-      tags: [spotify]
-      summary: Get track by Spotify ID
+      operationId: youtubePlaylist
+      tags: [youtube]
+      summary: Fetch tracks from a YouTube playlist or mix URL
       parameters:
-        - name: id
-          in: path
+        - name: url
+          in: query
           required: true
           schema:
             type: string
       responses:
         "200":
-          description: Track details
+          description: Playlist tracks
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/SpotifyTrack"
+                $ref: "#/components/schemas/YTPlaylistResult"
+        "400":
+          description: Invalid URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResult"
 
   /youtube/stream:
     get:
       operationId: youtubeStream
       tags: [youtube]
-      summary: Get YouTube audio stream URL for a track query
+      summary: Get audio-only stream URL for a YouTube video ID
       parameters:
-        - name: query
+        - name: videoId
           in: query
           required: true
           schema:
@@ -110,7 +108,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/YoutubeStreamResult"
         "404":
-          description: No matching video found
+          description: No audio available
           content:
             application/json:
               schema:
@@ -126,109 +124,48 @@ components:
       required:
         - status
 
-    SpotifyArtist:
+    YTTrack:
       type: object
       properties:
         id:
           type: string
         name:
           type: string
-      required:
-        - id
-        - name
-
-    SpotifyImage:
-      type: object
-      properties:
-        url:
+        artist:
           type: string
-        width:
-          type: integer
-        height:
-          type: integer
-      required:
-        - url
-
-    SpotifyAlbum:
-      type: object
-      properties:
-        id:
+        thumbnail:
           type: string
-        name:
-          type: string
-        images:
-          type: array
-          items:
-            $ref: "#/components/schemas/SpotifyImage"
-        releaseDate:
-          type: string
-        artists:
-          type: array
-          items:
-            $ref: "#/components/schemas/SpotifyArtist"
-      required:
-        - id
-        - name
-        - images
-        - artists
-
-    SpotifyTrack:
-      type: object
-      properties:
-        id:
-          type: string
-        name:
-          type: string
-        artists:
-          type: array
-          items:
-            $ref: "#/components/schemas/SpotifyArtist"
-        album:
-          $ref: "#/components/schemas/SpotifyAlbum"
         durationMs:
           type: integer
-        previewUrl:
-          type: string
-          nullable: true
-        explicit:
-          type: boolean
       required:
         - id
         - name
-        - artists
-        - album
+        - artist
+        - thumbnail
         - durationMs
-        - explicit
 
-    SpotifySearchResult:
+    YTSearchResult:
       type: object
       properties:
         tracks:
           type: array
           items:
-            $ref: "#/components/schemas/SpotifyTrack"
-        albums:
-          type: array
-          items:
-            $ref: "#/components/schemas/SpotifyAlbum"
+            $ref: "#/components/schemas/YTTrack"
       required:
         - tracks
-        - albums
 
-    SpotifyFeaturedResult:
+    YTPlaylistResult:
       type: object
       properties:
-        newReleases:
+        title:
+          type: string
+        tracks:
           type: array
           items:
-            $ref: "#/components/schemas/SpotifyAlbum"
-        featuredTracks:
-          type: array
-          items:
-            $ref: "#/components/schemas/SpotifyTrack"
+            $ref: "#/components/schemas/YTTrack"
       required:
-        - newReleases
-        - featuredTracks
+        - title
+        - tracks
 
     YoutubeStreamResult:
       type: object
@@ -239,12 +176,13 @@ components:
           type: string
         title:
           type: string
-        duration:
+        durationMs:
           type: integer
       required:
         - streamUrl
         - videoId
         - title
+        - durationMs
 
     ErrorResult:
       type: object

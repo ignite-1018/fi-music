@@ -31,8 +31,6 @@ export function MiniPlayer() {
 
   if (!currentTrack) return null;
 
-  const artUrl = currentTrack.album.images[0]?.url;
-  const artistName = currentTrack.artists.map((a) => a.name).join(", ");
   const progressPct = duration > 0 ? (position / duration) * 100 : 0;
   const bottomOffset = Platform.OS === "web" ? 84 : 62;
 
@@ -49,17 +47,17 @@ export function MiniPlayer() {
           <View
             style={[
               styles.progressFill,
-              { width: `${progressPct}%`, backgroundColor: colors.primary },
+              { width: `${Math.min(100, progressPct)}%`, backgroundColor: colors.primary },
             ]}
           />
         </View>
-        <Image source={{ uri: artUrl }} style={styles.art} contentFit="cover" />
+        <Image source={{ uri: currentTrack.thumbnail }} style={styles.art} contentFit="cover" />
         <View style={styles.info}>
           <Text style={[styles.title, { color: colors.foreground }]} numberOfLines={1}>
             {currentTrack.name}
           </Text>
           <Text style={[styles.artist, { color: colors.mutedForeground }]} numberOfLines={1}>
-            {artistName}
+            {currentTrack.artist}
           </Text>
         </View>
         <Pressable
@@ -117,25 +115,14 @@ const styles = StyleSheet.create({
     height: 2,
     backgroundColor: "rgba(255,255,255,0.1)",
   },
-  progressFill: {
-    height: "100%",
-  },
+  progressFill: { height: "100%" },
   art: {
     width: 56,
     height: 56,
     backgroundColor: "#282828",
   },
-  info: {
-    flex: 1,
-    gap: 3,
-  },
-  title: {
-    fontSize: 14,
-    fontFamily: "Inter_500Medium",
-  },
-  artist: {
-    fontSize: 12,
-    fontFamily: "Inter_400Regular",
-  },
+  info: { flex: 1, gap: 3 },
+  title: { fontSize: 14, fontFamily: "Inter_500Medium" },
+  artist: { fontSize: 12, fontFamily: "Inter_400Regular" },
   ctrl: { padding: 4 },
 });
