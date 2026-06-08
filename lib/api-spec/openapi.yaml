@@ -12,6 +12,8 @@ tags:
     description: Health operations
   - name: youtube
     description: YouTube audio operations
+  - name: account
+    description: Connected Google account operations
 paths:
   /healthz:
     get:
@@ -114,6 +116,82 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResult"
 
+  /account/status:
+    get:
+      operationId: accountStatus
+      tags: [account]
+      summary: Check if Google/YouTube account is connected
+      responses:
+        "200":
+          description: Account connection status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountStatus"
+
+  /account/playlists:
+    get:
+      operationId: accountPlaylists
+      tags: [account]
+      summary: Get the connected user's YouTube playlists (including private)
+      responses:
+        "200":
+          description: User playlists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountPlaylistsResult"
+        "401":
+          description: Not connected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResult"
+
+  /account/playlist-tracks:
+    get:
+      operationId: accountPlaylistTracks
+      tags: [account]
+      summary: Get tracks from a user's YouTube playlist by ID
+      parameters:
+        - name: playlistId
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Playlist tracks
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/YTPlaylistResult"
+        "401":
+          description: Not connected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResult"
+
+  /account/recommendations:
+    get:
+      operationId: accountRecommendations
+      tags: [account]
+      summary: Get personalized YouTube music recommendations for the connected user
+      responses:
+        "200":
+          description: Personalized recommendations
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/YTSearchResult"
+        "401":
+          description: Not connected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResult"
+
 components:
   schemas:
     HealthStatus:
@@ -191,3 +269,60 @@ components:
           type: string
       required:
         - error
+
+    AccountStatus:
+      type: object
+      properties:
+        connected:
+          type: boolean
+        profile:
+          $ref: "#/components/schemas/GoogleProfile"
+      required:
+        - connected
+
+    GoogleProfile:
+      type: object
+      properties:
+        name:
+          type: string
+        email:
+          type: string
+        picture:
+          type: string
+      required:
+        - name
+        - email
+        - picture
+
+    AccountPlaylist:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        thumbnail:
+          type: string
+        itemCount:
+          type: integer
+        privacy:
+          type: string
+      required:
+        - id
+        - title
+        - description
+        - thumbnail
+        - itemCount
+        - privacy
+
+    AccountPlaylistsResult:
+      type: object
+      properties:
+        playlists:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccountPlaylist"
+      required:
+        - playlists

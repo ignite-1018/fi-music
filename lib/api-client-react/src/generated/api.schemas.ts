@@ -37,6 +37,30 @@ export interface ErrorResult {
   error: string;
 }
 
+export interface GoogleProfile {
+  name: string;
+  email: string;
+  picture: string;
+}
+
+export interface AccountStatus {
+  connected: boolean;
+  profile?: GoogleProfile;
+}
+
+export interface AccountPlaylist {
+  id: string;
+  title: string;
+  description: string;
+  thumbnail: string;
+  itemCount: number;
+  privacy: string;
+}
+
+export interface AccountPlaylistsResult {
+  playlists: AccountPlaylist[];
+}
+
 export type YoutubeSearchParams = {
 q: string;
 limit?: number;
@@ -48,5 +72,9 @@ url: string;
 
 export type YoutubeStreamParams = {
 videoId: string;
+};
+
+export type AccountPlaylistTracksParams = {
+playlistId: string;
 };
 

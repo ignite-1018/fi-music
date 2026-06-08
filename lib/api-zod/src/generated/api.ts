@@ -85,3 +85,64 @@ export const YoutubeStreamResponse = zod.object({
 })
 
 
+/**
+ * @summary Check if Google/YouTube account is connected
+ */
+export const AccountStatusResponse = zod.object({
+  "connected": zod.boolean(),
+  "profile": zod.object({
+  "name": zod.string(),
+  "email": zod.string(),
+  "picture": zod.string()
+}).optional()
+})
+
+
+/**
+ * @summary Get the connected user's YouTube playlists (including private)
+ */
+export const AccountPlaylistsResponse = zod.object({
+  "playlists": zod.array(zod.object({
+  "id": zod.string(),
+  "title": zod.string(),
+  "description": zod.string(),
+  "thumbnail": zod.string(),
+  "itemCount": zod.number(),
+  "privacy": zod.string()
+}))
+})
+
+
+/**
+ * @summary Get tracks from a user's YouTube playlist by ID
+ */
+export const AccountPlaylistTracksQueryParams = zod.object({
+  "playlistId": zod.coerce.string()
+})
+
+export const AccountPlaylistTracksResponse = zod.object({
+  "title": zod.string(),
+  "tracks": zod.array(zod.object({
+  "id": zod.string(),
+  "name": zod.string(),
+  "artist": zod.string(),
+  "thumbnail": zod.string(),
+  "durationMs": zod.number()
+}))
+})
+
+
+/**
+ * @summary Get personalized YouTube music recommendations for the connected user
+ */
+export const AccountRecommendationsResponse = zod.object({
+  "tracks": zod.array(zod.object({
+  "id": zod.string(),
+  "name": zod.string(),
+  "artist": zod.string(),
+  "thumbnail": zod.string(),
+  "durationMs": zod.number()
+}))
+})
+
+

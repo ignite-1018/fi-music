@@ -6,7 +6,12 @@
  * OpenAPI spec version: 0.2.0
  */
 
+export * from './accountPlaylist';
+export * from './accountPlaylistsResult';
+export * from './accountPlaylistTracksParams';
+export * from './accountStatus';
 export * from './errorResult';
+export * from './googleProfile';
 export * from './healthStatus';
 export * from './youtubePlaylistParams';
 export * from './youtubeSearchParams';

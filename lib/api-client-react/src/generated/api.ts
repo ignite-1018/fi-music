@@ -16,6 +16,9 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AccountPlaylistTracksParams,
+  AccountPlaylistsResult,
+  AccountStatus,
   ErrorResult,
   HealthStatus,
   YTPlaylistResult,
@@ -432,6 +435,321 @@ export function useYoutubeStream<TData = Awaited<ReturnType<typeof youtubeStream
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getYoutubeStreamQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getAccountStatusUrl = () => {
+
+
+
+
+  return `/api/account/status`
+}
+
+/**
+ * @summary Check if Google/YouTube account is connected
+ */
+export const accountStatus = async ( options?: RequestInit): Promise<AccountStatus> => {
+
+  return customFetch<AccountStatus>(getAccountStatusUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getAccountStatusQueryKey = () => {
+    return [
+    `/api/account/status`
+    ] as const;
+    }
+
+
+export const getAccountStatusQueryOptions = <TData = Awaited<ReturnType<typeof accountStatus>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof accountStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getAccountStatusQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof accountStatus>>> = ({ signal }) => accountStatus({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof accountStatus>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type AccountStatusQueryResult = NonNullable<Awaited<ReturnType<typeof accountStatus>>>
+export type AccountStatusQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary Check if Google/YouTube account is connected
+ */
+
+export function useAccountStatus<TData = Awaited<ReturnType<typeof accountStatus>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof accountStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getAccountStatusQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getAccountPlaylistsUrl = () => {
+
+
+
+
+  return `/api/account/playlists`
+}
+
+/**
+ * @summary Get the connected user's YouTube playlists (including private)
+ */
+export const accountPlaylists = async ( options?: RequestInit): Promise<AccountPlaylistsResult> => {
+
+  return customFetch<AccountPlaylistsResult>(getAccountPlaylistsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getAccountPlaylistsQueryKey = () => {
+    return [
+    `/api/account/playlists`
+    ] as const;
+    }
+
+
+export const getAccountPlaylistsQueryOptions = <TData = Awaited<ReturnType<typeof accountPlaylists>>, TError = ErrorType<ErrorResult>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof accountPlaylists>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getAccountPlaylistsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof accountPlaylists>>> = ({ signal }) => accountPlaylists({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof accountPlaylists>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type AccountPlaylistsQueryResult = NonNullable<Awaited<ReturnType<typeof accountPlaylists>>>
+export type AccountPlaylistsQueryError = ErrorType<ErrorResult>
+
+
+/**
+ * @summary Get the connected user's YouTube playlists (including private)
+ */
+
+export function useAccountPlaylists<TData = Awaited<ReturnType<typeof accountPlaylists>>, TError = ErrorType<ErrorResult>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof accountPlaylists>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getAccountPlaylistsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getAccountPlaylistTracksUrl = (params: AccountPlaylistTracksParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/account/playlist-tracks?${stringifiedParams}` : `/api/account/playlist-tracks`
+}
+
+/**
+ * @summary Get tracks from a user's YouTube playlist by ID
+ */
+export const accountPlaylistTracks = async (params: AccountPlaylistTracksParams, options?: RequestInit): Promise<YTPlaylistResult> => {
+
+  return customFetch<YTPlaylistResult>(getAccountPlaylistTracksUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getAccountPlaylistTracksQueryKey = (params?: AccountPlaylistTracksParams,) => {
+    return [
+    `/api/account/playlist-tracks`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getAccountPlaylistTracksQueryOptions = <TData = Awaited<ReturnType<typeof accountPlaylistTracks>>, TError = ErrorType<ErrorResult>>(params: AccountPlaylistTracksParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof accountPlaylistTracks>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getAccountPlaylistTracksQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof accountPlaylistTracks>>> = ({ signal }) => accountPlaylistTracks(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof accountPlaylistTracks>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type AccountPlaylistTracksQueryResult = NonNullable<Awaited<ReturnType<typeof accountPlaylistTracks>>>
+export type AccountPlaylistTracksQueryError = ErrorType<ErrorResult>
+
+
+/**
+ * @summary Get tracks from a user's YouTube playlist by ID
+ */
+
+export function useAccountPlaylistTracks<TData = Awaited<ReturnType<typeof accountPlaylistTracks>>, TError = ErrorType<ErrorResult>>(
+ params: AccountPlaylistTracksParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof accountPlaylistTracks>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getAccountPlaylistTracksQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getAccountRecommendationsUrl = () => {
+
+
+
+
+  return `/api/account/recommendations`
+}
+
+/**
+ * @summary Get personalized YouTube music recommendations for the connected user
+ */
+export const accountRecommendations = async ( options?: RequestInit): Promise<YTSearchResult> => {
+
+  return customFetch<YTSearchResult>(getAccountRecommendationsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getAccountRecommendationsQueryKey = () => {
+    return [
+    `/api/account/recommendations`
+    ] as const;
+    }
+
+
+export const getAccountRecommendationsQueryOptions = <TData = Awaited<ReturnType<typeof accountRecommendations>>, TError = ErrorType<ErrorResult>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof accountRecommendations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getAccountRecommendationsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof accountRecommendations>>> = ({ signal }) => accountRecommendations({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof accountRecommendations>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type AccountRecommendationsQueryResult = NonNullable<Awaited<ReturnType<typeof accountRecommendations>>>
+export type AccountRecommendationsQueryError = ErrorType<ErrorResult>
+
+
+/**
+ * @summary Get personalized YouTube music recommendations for the connected user
+ */
+
+export function useAccountRecommendations<TData = Awaited<ReturnType<typeof accountRecommendations>>, TError = ErrorType<ErrorResult>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof accountRecommendations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getAccountRecommendationsQueryOptions(options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 
